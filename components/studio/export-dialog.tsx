@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { SelectControl, Slider, TextControl, Toggle } from "dialkit";
 import { Download, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,14 +13,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Slider } from "@/components/ui/slider";
-import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { NumberField } from "@/components/studio/param-control";
 import { useEngine } from "@/components/studio/engine-context";
 import {
   downloadBlob,
@@ -34,7 +29,7 @@ import {
 import { stackLabel } from "@/lib/shaders/layers";
 import { selectSelectedFrame, useStudio } from "@/lib/store";
 import type { Asset, Frame } from "@/lib/types";
-import { truncateName } from "@/lib/utils";
+import { cn, truncateName } from "@/lib/utils";
 
 const SCALE_PRESETS = [0.25, 0.5, 1, 2];
 
@@ -53,7 +48,11 @@ export function ExportDialog() {
         setOpen(v);
       }}
     >
-      <DialogContent className="sm:max-w-md" showCloseButton={!busy}>
+      <DialogContent
+        data-mode="inline"
+        className="dialkit-root border-white/[0.08] bg-[#181818] sm:max-w-md"
+        showCloseButton={!busy}
+      >
         {frame && asset && (
           <ExportForm
             key={frame.id}
@@ -158,14 +157,11 @@ function ExportForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle className="truncate" title={frame.name}>
+        <DialogTitle className="truncate text-sm font-medium" title={frame.name}>
           Export “{truncateName(frame.name)}”
         </DialogTitle>
-        <DialogDescription>
-          {stackLabel(frame)} · {frame.width}×{frame.height}
-          {frame.width !== asset.width || frame.height !== asset.height
-            ? ` · source ${asset.width}×${asset.height}`
-            : ""}
+        <DialogDescription className="text-xs text-white/50">
+          {stackLabel(frame)} · {outW}×{outH}
           {isVideo && asset.duration ? ` · ${formatDuration(asset.duration)}` : ""}
         </DialogDescription>
       </DialogHeader>
@@ -183,31 +179,27 @@ function ExportForm({
         </Tabs>
       )}
 
-      <div className="space-y-4">
-        <div className="space-y-1.5">
-          <Label className="text-xs">File name</Label>
-          <Input
-            value={filename}
-            onChange={(e) => setFilename(e.target.value)}
-            disabled={busy}
-            className="h-8 text-xs"
-          />
-        </div>
+      <div className={cn("space-y-2", busy && "pointer-events-none opacity-50")}>
+        <TextControl label="File name" value={filename} onChange={setFilename} />
 
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <Label className="text-xs">Scale</Label>
-            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-              {outW} × {outH}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
+          <Slider
+            label="Scale"
+            value={scale}
+            min={0.1}
+            max={4}
+            step={0.05}
+            unit="×"
+            onChange={setScale}
+          />
+          <div className="flex items-center justify-between gap-2">
             <div className="flex gap-1">
               {SCALE_PRESETS.map((s) => (
                 <Button
                   key={s}
-                  variant={scale === s ? "secondary" : "outline"}
+                  variant={scale === s ? "secondary" : "ghost"}
                   size="xs"
+                  className="h-6 px-2 font-mono text-[11px]"
                   onClick={() => setScale(s)}
                   disabled={busy}
                 >
@@ -215,151 +207,81 @@ function ExportForm({
                 </Button>
               ))}
             </div>
-            <NumberField
-              value={scale}
-              onChange={setScale}
-              min={0.05}
-              max={8}
-              step={0.05}
-              className="w-20"
-              suffix="×"
-            />
+            <span className="font-mono text-[11px] text-white/45 tabular-nums">
+              {outW} × {outH}
+            </span>
           </div>
           {tooLarge && (
             <p className="text-[11px] text-destructive">
-              Exceeds this GPU’s maximum texture size ({maxDim}px). Lower the scale.
+              Exceeds max GPU texture size ({maxDim}px).
             </p>
           )}
         </div>
 
         {mode === "image" ? (
           <>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs">Format</Label>
-                <Select
-                  value={imageFormat}
-                  onValueChange={(v) => setImageFormat(v as ImageFormat)}
-                  disabled={busy}
-                >
-                  <SelectTrigger className="h-8 w-full text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="png" className="text-xs">
-                      PNG (lossless)
-                    </SelectItem>
-                    <SelectItem value="jpeg" className="text-xs">
-                      JPEG
-                    </SelectItem>
-                    <SelectItem value="webp" className="text-xs">
-                      WebP
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs">Quality</Label>
-                  <span className="font-mono text-[11px] text-muted-foreground">
-                    {Math.round(quality * 100)}
-                  </span>
-                </div>
-                <Slider
-                  min={0.1}
-                  max={1}
-                  step={0.01}
-                  value={[quality]}
-                  onValueChange={([v]) => setQuality(v)}
-                  disabled={imageFormat === "png" || busy}
-                  className="pt-2.5"
-                />
-              </div>
+            <SelectControl
+              label="Format"
+              value={imageFormat}
+              options={[
+                { value: "png", label: "PNG (lossless)" },
+                { value: "jpeg", label: "JPEG" },
+                { value: "webp", label: "WebP" },
+              ]}
+              onChange={(v) => setImageFormat(v as ImageFormat)}
+            />
+            <div className={cn(imageFormat === "png" && "pointer-events-none opacity-40")}>
+              <Slider
+                label="Quality"
+                min={0.1}
+                max={1}
+                step={0.01}
+                value={quality}
+                onChange={setQuality}
+              />
             </div>
           </>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs">Container / codec</Label>
-                <Select
-                  value={videoMime}
-                  onValueChange={setVideoMime}
-                  disabled={busy || videoFormats.length === 0}
-                >
-                  <SelectTrigger className="h-8 w-full text-xs">
-                    <SelectValue placeholder="Unsupported" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {videoFormats.map((f) => (
-                      <SelectItem key={f.mimeType} value={f.mimeType} className="text-xs">
-                        {f.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs">Frame rate</Label>
-                <Select value={String(fps)} onValueChange={(v) => setFps(Number(v))} disabled={busy}>
-                  <SelectTrigger className="h-8 w-full text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {[24, 25, 30, 50, 60].map((f) => (
-                      <SelectItem key={f} value={String(f)} className="text-xs">
-                        {f} fps
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs">Bitrate</Label>
-                <span className="font-mono text-[11px] text-muted-foreground">{bitrate} Mbps</span>
-              </div>
-              <Slider
-                min={1}
-                max={60}
-                step={1}
-                value={[bitrate]}
-                onValueChange={([v]) => setBitrate(v)}
-                disabled={busy}
-              />
-            </div>
-            <div className="flex items-center justify-between">
-              <div>
-                <Label htmlFor="export-audio" className="text-xs">
-                  Include audio
-                </Label>
-                <p className="text-[11px] text-muted-foreground">
-                  {!asset.hasAudio
-                    ? "Source has no audio track."
-                    : audioCapable
-                      ? "Copies the source audio into the export."
-                      : "Pick a codec with audio (e.g. VP9 + Opus)."}
-                </p>
-              </div>
-              <Switch
-                id="export-audio"
+            <SelectControl
+              label="Codec"
+              value={videoMime}
+              options={
+                videoFormats.length > 0
+                  ? videoFormats.map((f) => ({ value: f.mimeType, label: f.label }))
+                  : [{ value: "", label: "Unsupported" }]
+              }
+              onChange={setVideoMime}
+            />
+            <SelectControl
+              label="Frame rate"
+              value={String(fps)}
+              options={[24, 25, 30, 50, 60].map((f) => ({ value: String(f), label: `${f} fps` }))}
+              onChange={(v) => setFps(Number(v))}
+            />
+            <Slider
+              label="Bitrate"
+              min={1}
+              max={60}
+              step={1}
+              unit=" Mbps"
+              value={bitrate}
+              onChange={setBitrate}
+            />
+            <div className={cn((!audioCapable || !asset.hasAudio) && "pointer-events-none opacity-40")}>
+              <Toggle
+                label="Include audio"
                 checked={includeAudio && audioCapable && Boolean(asset.hasAudio)}
-                onCheckedChange={setIncludeAudio}
-                disabled={busy || !audioCapable || !asset.hasAudio}
+                onChange={setIncludeAudio}
               />
             </div>
-            <p className="text-[11px] leading-snug text-muted-foreground">
-              The video plays once from the start while the shader output is recorded in real time (
-              {formatDuration(asset.duration ?? 0)}).
-            </p>
           </>
         )}
 
         {busy && mode === "video" && (
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 pt-1">
             <Progress value={progress * 100} />
-            <div className="flex justify-between text-[11px] text-muted-foreground">
+            <div className="flex justify-between text-[11px] text-white/50">
               <span>Recording…</span>
               <span className="font-mono">{Math.round(progress * 100)}%</span>
             </div>
@@ -369,16 +291,16 @@ function ExportForm({
 
       <DialogFooter>
         {busy ? (
-          <Button variant="outline" onClick={() => abortRef.current?.abort()}>
+          <Button variant="outline" size="sm" onClick={() => abortRef.current?.abort()}>
             <X data-icon="inline-start" />
             Cancel
           </Button>
         ) : (
-          <Button variant="outline" onClick={close}>
+          <Button variant="ghost" size="sm" onClick={close}>
             Close
           </Button>
         )}
-        <Button onClick={run} disabled={busy || tooLarge || (mode === "video" && !selectedVideoFormat)}>
+        <Button size="sm" onClick={run} disabled={busy || tooLarge || (mode === "video" && !selectedVideoFormat)}>
           {busy ? (
             <Loader2 className="animate-spin" data-icon="inline-start" />
           ) : (

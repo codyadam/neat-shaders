@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Label } from "@/components/ui/label";
-import { Slider } from "@/components/ui/slider";
+import { Slider } from "dialkit";
 import { hueOf, hueToRgb, normalizeColorRange, type ColorRangeValue } from "@/lib/shaders/param-values";
 import { cn } from "@/lib/utils";
 
@@ -69,10 +68,10 @@ export function ColorRangeControl({
   const swatch = hueToRgb((range.start + wrapWidth(range.start, range.end) / 2) % 1);
 
   return (
-    <div className={cn("space-y-2", disabled && "pointer-events-none opacity-50")}>
+    <div className={cn("space-y-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] p-2", disabled && "pointer-events-none opacity-40")}>
       <div className="flex items-center justify-between gap-2">
-        <Label className="text-xs text-muted-foreground">{label}</Label>
-        <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+        <span className="text-xs text-white/70">{label}</span>
+        <span className="font-mono text-[10px] text-white/45 tabular-nums">
           {Math.round(range.start * 360)}–{Math.round(range.end * 360)}°
         </span>
       </div>
@@ -156,22 +155,14 @@ export function ColorRangeControl({
           ))}
         </div>
       </div>
-      <div className="space-y-1">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] text-muted-foreground">Softness</span>
-          <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
-            {Math.round(range.softness * 1000) / 10}
-          </span>
-        </div>
-        <Slider
-          min={0.001}
-          max={0.2}
-          step={0.001}
-          value={[range.softness]}
-          disabled={disabled}
-          onValueChange={([softness]) => onChange({ ...range, softness })}
-        />
-      </div>
+      <Slider
+        label="Softness"
+        min={0.001}
+        max={0.2}
+        step={0.001}
+        value={range.softness}
+        onChange={(softness) => onChange({ ...range, softness })}
+      />
     </div>
   );
 }

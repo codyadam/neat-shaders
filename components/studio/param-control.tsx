@@ -1,12 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { ColorControl, DialPad, SelectControl, Slider, TextControl, Toggle } from "dialkit";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Slider } from "@/components/ui/slider";
-import { Switch } from "@/components/ui/switch";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ColorRangeControl } from "@/components/studio/color-range-control";
 import { CurveEditor } from "@/components/studio/curve-editor";
 import { normalizeColorRange, normalizeCurve, type ColorRangeValue, type CurvePoint } from "@/lib/shaders/param-values";
@@ -25,26 +21,7 @@ function decimalsFor(step: number): number {
   return Math.min(6, Math.ceil(-Math.log10(step)));
 }
 
-function ParamLabel({ def, htmlFor }: { def: ParamDef; htmlFor?: string }) {
-  const label = (
-    <Label htmlFor={htmlFor} className="text-xs text-muted-foreground">
-      {def.label}
-    </Label>
-  );
-  if (!def.description) return label;
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="cursor-help underline decoration-dotted underline-offset-2">{label}</span>
-      </TooltipTrigger>
-      <TooltipContent side="left" className="max-w-56">
-        {def.description}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** Numeric input that commits on blur/Enter and supports drag-free typing without fighting the slider. */
+/** Numeric input that commits on blur/Enter, styled to match DialKit surfaces. */
 export function NumberField({
   value,
   onChange,
@@ -76,7 +53,6 @@ export function NumberField({
   const [focused, setFocused] = React.useState(false);
   const [syncedValue, setSyncedValue] = React.useState(value);
 
-  // Mirror external value changes into the text while the field is not being edited.
   if (value !== syncedValue) {
     setSyncedValue(value);
     if (!focused) setText(format(value));
@@ -121,103 +97,16 @@ export function NumberField({
           }
         }}
         disabled={disabled}
-        className={cn("h-7 px-2 font-mono text-xs tabular-nums", suffix && "pr-5")}
+        className={cn(
+          "h-8 rounded-lg border-white/[0.08] bg-white/[0.05] px-2 font-mono text-xs tabular-nums focus-visible:border-white/25 focus-visible:ring-0",
+          suffix && "pr-5",
+        )}
       />
       {suffix && (
         <span className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 text-[10px] text-muted-foreground">
           {suffix}
         </span>
       )}
-    </div>
-  );
-}
-
-function ScalarControl({
-  def,
-  value,
-  onChange,
-  disabled,
-}: {
-  def: Extract<ParamDef, { type: "float" | "int" }>;
-  value: number;
-  onChange: (v: number) => void;
-  disabled?: boolean;
-}) {
-  const step = def.type === "int" ? (def.step ?? 1) : def.step;
-  const id = `param-${def.key}`;
-  return (
-    <div className={cn("space-y-1.5", disabled && "opacity-50")}>
-      <div className="flex items-center justify-between gap-2">
-        <ParamLabel def={def} htmlFor={id} />
-        <NumberField
-          id={id}
-          value={value}
-          onChange={(v) => onChange(def.type === "int" ? Math.round(v) : v)}
-          min={def.min}
-          max={def.max}
-          step={step}
-          className="w-20"
-          disabled={disabled}
-        />
-      </div>
-      <Slider
-        min={def.min}
-        max={def.max}
-        step={step}
-        value={[value]}
-        disabled={disabled}
-        onValueChange={([v]) => onChange(def.type === "int" ? Math.round(v) : v)}
-      />
-    </div>
-  );
-}
-
-function Vec2Control({
-  def,
-  value,
-  onChange,
-  disabled,
-}: {
-  def: Extract<ParamDef, { type: "vec2" }>;
-  value: [number, number];
-  onChange: (v: [number, number]) => void;
-  disabled?: boolean;
-}) {
-  const labels = def.labels ?? ["X", "Y"];
-  return (
-    <div className={cn("space-y-1.5", disabled && "opacity-50")}>
-      <ParamLabel def={def} />
-      <div className="grid grid-cols-2 gap-2">
-        {([0, 1] as const).map((i) => (
-          <div key={i} className="space-y-1">
-            <NumberField
-              value={value[i]}
-              disabled={disabled}
-              onChange={(v) => {
-                const next: [number, number] = [value[0], value[1]];
-                next[i] = v;
-                onChange(next);
-              }}
-              min={def.min}
-              max={def.max}
-              step={def.step}
-              suffix={labels[i]}
-            />
-            <Slider
-              min={def.min}
-              max={def.max}
-              step={def.step}
-              value={[value[i]]}
-              disabled={disabled}
-              onValueChange={([v]) => {
-                const next: [number, number] = [value[0], value[1]];
-                next[i] = v;
-                onChange(next);
-              }}
-            />
-          </div>
-        ))}
-      </div>
     </div>
   );
 }
@@ -230,69 +119,113 @@ function rgbToHex([r, g, b]: [number, number, number]): string {
   return `#${c(r)}${c(g)}${c(b)}`;
 }
 
-function hexToRgb(hex: string): [number, number, number] {
-  const n = Number.parseInt(hex.replace("#", ""), 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+let colorProbeCtx: CanvasRenderingContext2D | null = null;
+
+function cssColorToRgb(input: string, fallback: [number, number, number]): [number, number, number] {
+  const trimmed = input.trim();
+  const hexMatch = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(trimmed);
+  if (hexMatch) {
+    const raw = hexMatch[1];
+    if (raw.length === 3) {
+      return [
+        Number.parseInt(raw[0] + raw[0], 16) / 255,
+        Number.parseInt(raw[1] + raw[1], 16) / 255,
+        Number.parseInt(raw[2] + raw[2], 16) / 255,
+      ];
+    }
+    const n = Number.parseInt(raw.slice(0, 6), 16);
+    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  }
+
+  if (typeof document !== "undefined") {
+    if (!colorProbeCtx) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = 1;
+      colorProbeCtx = canvas.getContext("2d", { willReadFrequently: true });
+    }
+    if (colorProbeCtx) {
+      colorProbeCtx.clearRect(0, 0, 1, 1);
+      colorProbeCtx.fillStyle = "#000000";
+      colorProbeCtx.fillStyle = trimmed;
+      colorProbeCtx.fillRect(0, 0, 1, 1);
+      const data = colorProbeCtx.getImageData(0, 0, 1, 1).data;
+      return [data[0] / 255, data[1] / 255, data[2] / 255];
+    }
+  }
+
+  return fallback;
 }
 
 export function ParamControl({ def, value, onChange, disabled }: ParamControlProps) {
+  const wrap = (node: React.ReactNode) => (
+    <div
+      title={def.description}
+      className={cn(disabled && "pointer-events-none opacity-40")}
+    >
+      {node}
+    </div>
+  );
+
   switch (def.type) {
     case "float":
-    case "int":
-      return <ScalarControl def={def} value={Number(value)} onChange={onChange} disabled={disabled} />;
-    case "vec2":
-      return (
-        <Vec2Control
-          def={def}
-          value={
-            Array.isArray(value) && value.length === 2 && typeof value[0] === "number" && typeof value[1] === "number"
-              ? [value[0], value[1]]
-              : def.default
-          }
-          onChange={onChange}
-          disabled={disabled}
-        />
+    case "int": {
+      const step = def.type === "int" ? (def.step ?? 1) : def.step;
+      return wrap(
+        <Slider
+          label={def.label}
+          value={Number(value)}
+          min={def.min}
+          max={def.max}
+          step={step}
+          onChange={(v) => onChange(def.type === "int" ? Math.round(v) : v)}
+        />,
       );
+    }
+    case "vec2": {
+      const pair: [number, number] =
+        Array.isArray(value) && value.length === 2 && typeof value[0] === "number" && typeof value[1] === "number"
+          ? [value[0], value[1]]
+          : def.default;
+      const labels = def.labels ?? ["X", "Y"];
+      return wrap(
+        <DialPad
+          label={def.label}
+          value={{ x: pair[0], y: pair[1] }}
+          x={[def.default[0], def.min, def.max, def.step]}
+          y={[def.default[1], def.min, def.max, def.step]}
+          labels={{ x: labels[0], y: labels[1] }}
+          onChange={({ x, y }) => onChange([x, y])}
+        />,
+      );
+    }
     case "bool":
-      return (
-        <div className={cn("flex items-center justify-between", disabled && "opacity-50")}>
-          <ParamLabel def={def} htmlFor={`param-${def.key}`} />
-          <Switch id={`param-${def.key}`} checked={Boolean(value)} disabled={disabled} onCheckedChange={onChange} />
-        </div>
+      return wrap(
+        <Toggle
+          label={def.label}
+          checked={Boolean(value)}
+          onChange={(checked) => onChange(checked)}
+        />,
       );
     case "select": {
       const current = def.options.some((o) => o.value === Number(value)) ? Number(value) : def.default;
-      return (
-        <div className={cn("flex items-center justify-between gap-2", disabled && "opacity-50")}>
-          <ParamLabel def={def} htmlFor={`param-${def.key}`} />
-          <Select value={String(current)} disabled={disabled} onValueChange={(v) => onChange(Number(v))}>
-            <SelectTrigger id={`param-${def.key}`} size="sm" className="h-7 w-32 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {def.options.map((o) => (
-                <SelectItem key={o.value} value={String(o.value)} className="text-xs">
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+      return wrap(
+        <SelectControl
+          label={def.label}
+          value={String(current)}
+          options={def.options.map((o) => ({ value: String(o.value), label: o.label }))}
+          onChange={(v) => onChange(Number(v))}
+        />,
       );
     }
     case "string":
-      return (
-        <div className={cn("space-y-1.5", disabled && "opacity-50")}>
-          <ParamLabel def={def} htmlFor={`param-${def.key}`} />
-          <Input
-            id={`param-${def.key}`}
-            value={String(value ?? def.default)}
-            placeholder={def.placeholder}
-            disabled={disabled}
-            onChange={(e) => onChange(e.target.value)}
-            className="h-7 font-mono text-xs"
-          />
-        </div>
+      return wrap(
+        <TextControl
+          label={def.label}
+          value={String(value ?? def.default)}
+          placeholder={def.placeholder}
+          onChange={(v) => onChange(v)}
+        />,
       );
     case "curve":
       return (
@@ -322,22 +255,17 @@ export function ParamControl({ def, value, onChange, disabled }: ParamControlPro
           ? ([value[0], value[1], value[2]] as [number, number, number])
           : def.default;
       const hex = rgbToHex(rgb);
-      return (
-        <div className={cn("flex items-center justify-between", disabled && "opacity-50")}>
-          <ParamLabel def={def} htmlFor={`param-${def.key}`} />
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-[11px] text-muted-foreground uppercase">{hex}</span>
-            <input
-              id={`param-${def.key}`}
-              type="color"
-              value={hex}
-              disabled={disabled}
-              onChange={(e) => onChange(hexToRgb(e.target.value))}
-              className="size-7 cursor-pointer rounded-md border bg-transparent p-0.5 disabled:cursor-not-allowed"
-            />
-          </div>
-        </div>
+      return wrap(
+        <ColorControl
+          label={def.label}
+          value={hex}
+          onChange={(next) => onChange(cssColorToRgb(next, rgb))}
+        />,
       );
+    }
+    default: {
+      const _exhaustive: never = def;
+      return _exhaustive;
     }
   }
 }

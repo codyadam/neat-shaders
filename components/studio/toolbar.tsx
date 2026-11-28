@@ -92,25 +92,31 @@ export function Toolbar() {
   };
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-3">
+    <header className="flex h-11 shrink-0 items-center gap-2 border-b border-white/[0.08] bg-[#181818] px-3">
       <div className="flex items-center gap-2 pr-1">
-        <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-          <Sparkles className="size-4" />
+        <div className="flex size-6 items-center justify-center rounded-md bg-white/10 text-white">
+          <Sparkles className="size-3.5" />
         </div>
-        <div className="leading-none">
-          <div className="text-sm font-semibold">Shader Studio</div>
-          <div className="text-[10px] text-muted-foreground">
-            {status === "ready"
-              ? "WebGPU · vgpu"
+        <span className="text-xs font-medium tracking-tight text-white/90">Shader Studio</span>
+        <span
+          className={
+            status === "ready"
+              ? "size-1.5 rounded-full bg-emerald-400/80"
+              : status === "booting"
+                ? "size-1.5 animate-pulse rounded-full bg-amber-400/80"
+                : "size-1.5 rounded-full bg-red-400/80"
+          }
+          title={
+            status === "ready"
+              ? `WebGPU ready${SAVE_LABEL[saveStatus] ? ` · ${SAVE_LABEL[saveStatus]}` : ""}`
               : status === "booting"
                 ? "Starting GPU…"
-                : "GPU unavailable"}
-            {SAVE_LABEL[saveStatus] && ` · ${SAVE_LABEL[saveStatus]}`}
-          </div>
-        </div>
+                : "GPU unavailable"
+          }
+        />
       </div>
 
-      <Separator orientation="vertical" className="mx-1 h-6!" />
+      <Separator orientation="vertical" className="mx-1 h-4! bg-white/[0.08]" />
 
       <ToggleGroup
         type="single"
