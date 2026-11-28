@@ -81,6 +81,7 @@ interface FrameRuntime {
   pingC?: Target;
   pingD?: Target;
   pingSize: [number, number];
+  scratch: FloatScratch;
   /** Last stack encode written into ping A–D; reused when only the visible window moves. */
   stackOut?: Target;
   canvas?: HTMLCanvasElement;
@@ -187,6 +188,36 @@ function makePingTargets(gpu: Gpu, size: [number, number], prefix: string): [Tar
   ];
 }
 
+/**
+ * Half-float targets for passes marked `float` (smooth blurs and fields that band in 8 bits).
+ * Allocated on first use; a layer's last pass still writes an 8-bit ping.
+ */
+interface FloatScratch {
+  targets?: [Target, Target];
+  size?: [number, number];
+}
+
+function floatTargets(gpu: Gpu, scratch: FloatScratch, size: [number, number], prefix: string): [Target, Target] {
+  if (!scratch.targets) {
+    scratch.targets = [
+      target(gpu, { size, format: "rgba16float", label: `${prefix}:f0` }),
+      target(gpu, { size, format: "rgba16float", label: `${prefix}:f1` }),
+    ];
+  } else if (scratch.size?.[0] !== size[0] || scratch.size?.[1] !== size[1]) {
+    scratch.targets[0].resize(size);
+    scratch.targets[1].resize(size);
+  }
+  scratch.size = size;
+  return scratch.targets;
+}
+
+function destroyScratch(scratch: FloatScratch): void {
+  destroyTarget(scratch.targets?.[0]);
+  destroyTarget(scratch.targets?.[1]);
+  scratch.targets = undefined;
+  scratch.size = undefined;
+}
+
 function sameWindow(a: UvWindow | null, b: UvWindow): boolean {
   return a !== null && a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
 }
@@ -267,6 +298,7 @@ export class StudioEngine {
             frameDoc,
             rt,
             [rt.pingA!, rt.pingB!, rt.pingC!, rt.pingD!],
+            rt.scratch,
             size,
             this.bypassShaders,
             t,
@@ -420,17 +452,19 @@ export class StudioEngine {
     const size: [number, number] = [Math.max(1, Math.floor(width)), Math.max(1, Math.floor(height))];
     this.uploadVideoFrames();
     const pings = makePingTargets(this.gpu, size, "export");
+    const scratch: FloatScratch = {};
     try {
       const frameDoc = this.liveFrame(frameId);
       const rt = this.frames.get(frameId);
       if (!frameDoc || !rt) throw new Error("Frame is not ready on the GPU yet.");
       let out: Target = pings[0];
       frame(this.gpu, (f) => {
-        out = this.encodeStack(f, frameDoc, rt, pings, size, false, this.time.time);
+        out = this.encodeStack(f, frameDoc, rt, pings, scratch, size, false, this.time.time);
       });
       return await out.read();
     } finally {
       for (const ping of pings) destroyTarget(ping);
+      destroyScratch(scratch);
     }
   }
 
@@ -452,9 +486,10 @@ export class StudioEngine {
     this.uploadVideoFrames();
     const size = exportSurface.size as [number, number];
     const pings = makePingTargets(this.gpu, size, "export-v");
+    const scratch: FloatScratch = {};
     try {
       frame(this.gpu, (f) => {
-        const out = this.encodeStack(f, frameDoc, rt, pings, size, false, this.time.time);
+        const out = this.encodeStack(f, frameDoc, rt, pings, scratch, size, false, this.time.time);
         this.exportBlit.set({
           src: out.color,
           samp: this.linearSampler,
@@ -464,6 +499,7 @@ export class StudioEngine {
       });
     } finally {
       for (const ping of pings) destroyTarget(ping);
+      destroyScratch(scratch);
     }
   }
 
@@ -573,6 +609,7 @@ export class StudioEngine {
       blitPreview: blits.blitPreview,
       blitOffscreen: blits.blitOffscreen,
       pingSize: [1, 1],
+      scratch: {},
       visible: f.visible,
       dirty: true,
       presentDirty: true,
@@ -591,6 +628,7 @@ export class StudioEngine {
     destroyTarget(rt.pingB);
     destroyTarget(rt.pingC);
     destroyTarget(rt.pingD);
+    destroyScratch(rt.scratch);
     rt.stackOut = undefined;
     rt.layerFx.clear();
     rt.mixFx.clear();
@@ -731,6 +769,7 @@ export class StudioEngine {
     frameDoc: Frame,
     rt: FrameRuntime,
     pings: Target[],
+    scratch: FloatScratch,
     size: [number, number],
     bypass: boolean,
     time: number,
@@ -775,7 +814,11 @@ export class StudioEngine {
       const origTarget = samplesOrig ? last : null;
 
       for (let i = 0; i < passes.length; i++) {
-        const dest = pickDest(origTarget);
+        let dest = pickDest(origTarget);
+        if (passes[i].float && i < passes.length - 1) {
+          const [f0, f1] = floatTargets(this.gpu, scratch, size, rt.frameId);
+          dest = last === f0 ? f1 : f0;
+        }
         const wgsl = wgslOf(passes[i]);
         const bag: Record<string, unknown> = {
           src: read,

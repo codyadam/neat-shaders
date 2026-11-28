@@ -115,6 +115,8 @@ export interface ShaderPass {
   source: ShaderSource;
   /** Merged into `params` for this pass only (e.g. blur axis). */
   constants?: Record<string, number | number[]>;
+  /** Render into a half-float target (ignored on a shader's last pass, which writes 8-bit output). */
+  float?: boolean;
 }
 
 export interface ShaderDefinition {

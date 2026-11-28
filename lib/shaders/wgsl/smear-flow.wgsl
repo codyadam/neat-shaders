@@ -1,7 +1,7 @@
 // Smear, flow pass: curl of an fbm potential in a frame stretched along the smear, a
 // divergence-free field whose streamlines curve and swirl. Animated flow walks the noise
 // around a circle, so the motion loops every `flow_period` seconds.
-// Out: RG = curl (0.5 + v / 8), B = potential, A = blurred tone carried over from the tone passes.
+// Out: RG = curl (0.5 + v / 8), BA = the two blurred source channels carried over from the blur passes.
 
 import { smear_dir, smear_noise } from "./smear-common.wgsl";
 
@@ -49,9 +49,9 @@ fn potential(q_in: vec2f) -> f32 {
   let dy = potential(q + vec2f(0.0, e)) - potential(q - vec2f(0.0, e));
   let curl = vec2f(dy, -dx) / (2.0 * e);
   let v = dir * curl.x + n * curl.y;
-  var tone = 0.0;
+  var carried = vec2f(0.0);
   if (params.has_tone == 1u) {
-    tone = textureSampleLevel(src, samp, uv, 0.0).g;
+    carried = textureSampleLevel(src, samp, uv, 0.0).rg;
   }
-  return vec4f(clamp(v / 8.0 + 0.5, vec2f(0.0), vec2f(1.0)), potential(q), tone);
+  return vec4f(clamp(v / 8.0 + 0.5, vec2f(0.0), vec2f(1.0)), carried);
 }
