@@ -16,10 +16,11 @@ Built with Next.js (App Router), React, Tailwind CSS, shadcn/ui and [vgpu](https
 - Shaders (WGSL, driven through vgpu effects). Multipass shaders (bloom, separable blur, anisotropic Kuwahara) run as ping-pong GPU passes.
   - **Painterly**: Kuwahara (8-sector), classic 4-quadrant Kuwahara, Papari (circular sectors + polynomial weights + inverse-variance blend), anisotropic Kuwahara (structure tensor), Tomita–Tsuji, symmetric nearest neighbour.
   - **Stylized**: Pixelate, Dot grid, Halftone, Lit surface, Head on display (survey marks, distance mesh with markers, circle chain, colour-mapped mosaic zones), Pixel sort (threshold / edges / random / waves interval masks; optional Blend mask; horizontal, vertical, HV and VH).
+  - **Print**: Smear print (tone mask → curl-noise flow → drift trail march → composite: an iridescent drift trail with a sharp leading front, dragged off a misregistered dry-brush screen print with blade strokes, accent bursts, keyline and underbase on knit fabric), Screen print (the print alone), Drift trail (the trail alone, over the photo or a flat ground). Strokes can boil and the flow can loop for animation.
   - **ASCII**: brightness-to-glyph ramp with presets or a custom character set, source colour or ink, contrast, invert, coverage, edge emphasis.
   - **Blur**: Gaussian (separable), box, Dual Kawase, motion / directional.
   - **Color**: Tiny Lightroom (exposure, tone, white balance, curves, per-hue color ranges, color grade, clarity, dehaze, vignette, grain), hue, contrast, saturation, grayscale, color map (palette remaps with WeatherNext / thermal / sunset / ember / twilight / mono / custom ramps), tint, opacity.
-  - **Atmosphere**: Grain (optional animated), vignette, bloom (extract → blur → composite).
+  - **Atmosphere**: Grain (optional animated), Fine grain (about 1px, low contrast, midtone weighted), vignette, bloom (extract → blur → composite).
   - **Original**: passthrough.
 - Local persistence: imported files are stored in the browser (IndexedDB) together with the frames, viewport and selection, and restored on the next visit, so closing the tab does not lose progress. Autosave is debounced and flushed when the page is hidden; the header shows the save state, and the trash button in the toolbar clears the workspace (including the saved copy). Older single-shader workspaces are migrated to a one-layer stack.
 - Export:

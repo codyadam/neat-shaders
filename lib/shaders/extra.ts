@@ -24,6 +24,7 @@ import snnSource from "./wgsl/snn.wgsl";
 import tintSource from "./wgsl/tint.wgsl";
 import tomitaTsujiSource from "./wgsl/tomita-tsuji.wgsl";
 import vignetteSource from "./wgsl/vignette.wgsl";
+import { SMEAR_SHADERS } from "./smear";
 import { TINY_LIGHTROOM } from "./tiny-lightroom";
 
 export const CHARSET_PRESETS: { value: number; label: string; chars: string }[] = [
@@ -1108,4 +1109,5 @@ export const EXTRA_SHADERS: ShaderDefinition[] = [
       },
     ],
   },
+  ...SMEAR_SHADERS,
 ];

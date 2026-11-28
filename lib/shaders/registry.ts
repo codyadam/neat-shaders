@@ -26,7 +26,15 @@ export type ParamValue =
   | CurvePoint[]
   | ColorRangeValue;
 
-export type ShaderGroup = "Painterly" | "Stylized" | "ASCII" | "Blur" | "Color" | "Atmosphere" | "Utility";
+export type ShaderGroup =
+  | "Painterly"
+  | "Stylized"
+  | "Print"
+  | "ASCII"
+  | "Blur"
+  | "Color"
+  | "Atmosphere"
+  | "Utility";
 
 export type ParamEnabledWhen =
   | string
