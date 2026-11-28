@@ -7,9 +7,10 @@
 //   Ramp:  six stops on a Catmull-Rom curve in OKLab, so the gradient has no flat steps.
 //   Mesh:  a mesh gradient sampled by smear age and strand.
 //   Duo:   core to blue to cyan only.
-// src = trace pass (R smeared ink, G age, B smeared luminance, A blur amount), orig = layer input.
+// src = trace pass, possibly progressively blurred (R smeared ink, G age, B smeared luminance,
+// A blur amount), orig = layer input. Half-float output: RGB color, A = the focus ramp.
 
-import { smear_dir, smear_grain, smear_hash, smear_ink, smear_luma, smear_strand } from "./smear-common.wgsl";
+import { smear_dir, smear_ink, smear_luma, smear_strand } from "./smear-common.wgsl";
 
 struct Params {
   resolution: vec2f,
@@ -42,8 +43,6 @@ struct Params {
   ground: vec3f,
   ground_mix: f32,
   lighting: f32,
-  grain_amount: f32,
-  grain_chroma: f32,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -135,28 +134,16 @@ fn backdrop(uv: vec2f) -> vec3f {
   return sum / wsum;
 }
 
-fn finish(color_in: vec3f, uv: vec2f, px: vec2f) -> vec3f {
-  var color = color_in;
-  if (params.lighting > 0.0) {
-    let aspect = params.resolution.x / params.resolution.y;
-    let q = vec2f((uv.x - 0.5) * aspect, uv.y - 0.42);
-    color *= mix(1.0, 1.06 - 0.32 * dot(q, q), params.lighting);
+fn light(color: vec3f, uv: vec2f) -> vec3f {
+  if (params.lighting <= 0.0) {
+    return color;
   }
-  let gs = 0u;
-  if (params.grain_amount > 0.0) {
-    let l = smear_luma(color);
-    let weight = 0.4 + 2.4 * l * (1.0 - l);
-    let mono = smear_grain(px, gs);
-    let chroma = vec3f(smear_grain(px, gs + 11u), smear_grain(px, gs + 23u), smear_grain(px, gs + 37u));
-    color += (vec3f(mono) * (1.0 - params.grain_chroma) + chroma * params.grain_chroma) * params.grain_amount * weight;
-  }
-  // Triangular dither of one 8-bit step, so smooth gradients never quantize into bands.
-  let pu = vec2u(vec2i(floor(px)) + vec2i(65536));
-  let d = smear_hash(pu + vec2u(gs * 7u, 911u)) + smear_hash(pu + vec2u(gs * 13u, 577u)) - 1.0;
-  return clamp(color + vec3f(d / 255.0), vec3f(0.0), vec3f(1.0));
+  let aspect = params.resolution.x / params.resolution.y;
+  let q = vec2f((uv.x - 0.5) * aspect, uv.y - 0.42);
+  return color * mix(1.0, 1.06 - 0.32 * dot(q, q), params.lighting);
 }
 
-@fragment fn fs_main(@location(0) uv: vec2f, @builtin(position) frag: vec4f) -> @location(0) vec4f {
+@fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let f = textureSampleLevel(src, samp, uv, 0.0);
   let photo = textureSampleLevel(orig, samp, uv, 0.0).rgb;
   let aspect = params.resolution.x / params.resolution.y;
@@ -203,5 +190,6 @@ fn finish(color_in: vec3f, uv: vec2f, px: vec2f) -> vec3f {
   var color = mix(over, layered, params.blend);
   // Where the trace did not blur at all, the photo is untouched.
   color = mix(photo, color, smoothstep(0.0, 0.4, f.a));
-  return vec4f(finish(color, uv, frag.xy), 1.0);
+  // A carries the subject's focus ramp on to the progressive blur.
+  return vec4f(light(color, uv), f.a);
 }

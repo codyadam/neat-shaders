@@ -2,6 +2,8 @@ import type { ParamDef, ShaderDefinition } from "./registry";
 import fineGrainSource from "./wgsl/fine-grain.wgsl";
 import smearBlurSource from "./wgsl/smear-blur.wgsl";
 import smearColorSource from "./wgsl/smear-color.wgsl";
+import smearFinishSource from "./wgsl/smear-finish.wgsl";
+import smearFocusSource from "./wgsl/smear-focus.wgsl";
 import smearFlowSource from "./wgsl/smear-flow.wgsl";
 import smearSourceSource from "./wgsl/smear-source.wgsl";
 import smearTraceSource from "./wgsl/smear-trace.wgsl";
@@ -126,6 +128,47 @@ const SMEAR_PARAMS: ParamDef[] = [
   color("fringe", "Fringe", IRIDESCENT.fringe, "Palette"),
   color("tip", "Tip", IRIDESCENT.tip, "Palette"),
 
+  float("focus_amount", "Progressive blur", 0, 0.2, 0.001, 0.04, "Focus", "Largest defocus radius, reached where the focus ramp is full."),
+  {
+    type: "select",
+    key: "focus_ramp",
+    label: "Focus ramp",
+    default: 0,
+    section: "Focus",
+    description: "What drives the progressive blur: the subject front to back, or a fixed screen gradient.",
+    options: [
+      { value: 0, label: "Subject" },
+      { value: 1, label: "Horizontal" },
+      { value: 2, label: "Diagonal" },
+    ],
+  },
+  {
+    type: "select",
+    key: "focus_curve",
+    label: "Focus curve",
+    default: 0,
+    section: "Focus",
+    options: [
+      { value: 0, label: "Smooth" },
+      { value: 1, label: "Ease in" },
+      { value: 2, label: "Late" },
+    ],
+  },
+  float("focus_start", "Focus from", -1, 1, 0.01, -0.25, "Focus", "Screen ramps: where blur starts, along the smear from the frame centre."),
+  float("focus_end", "Focus to", -1, 1.5, 0.01, 0.45, "Focus", "Screen ramps: where blur is full."),
+  {
+    type: "select",
+    key: "focus_stage",
+    label: "Blur stage",
+    default: 0,
+    section: "Focus",
+    description: "Blur the colored image, or the smear before it is colored.",
+    options: [
+      { value: 0, label: "After color" },
+      { value: 1, label: "Before color" },
+    ],
+  },
+
   color("ground", "Ground", IRIDESCENT.ground, "Ground"),
   float("ground_mix", "Flat ground", 0, 1, 0.01, 0, "Ground", "0 keeps the photo's backdrop; 1 replaces it with the ground color."),
   float("lighting", "Lighting", 0, 1, 0.01, 0.15, "Ground", "Soft studio falloff toward the corners."),
@@ -140,14 +183,19 @@ export const SMEAR_SHADERS: ShaderDefinition[] = [
     name: "Iridescent smear",
     group: "Smear",
     description:
-      "Motion smear of the photo itself: the front of a dark subject stays sharp while its back progressively smears, bleeds and defocuses along a curl-noise field, colour-mapped from the body's own tone through a navy core, electric blue, cyan and a soft glow to pink and warm feathered tips that fade to nothing, with fine grain. Six GPU passes, half-float in between.",
+      "Motion smear of the photo itself: the front of a dark subject stays sharp while its back progressively smears, bleeds and defocuses along a curl-noise field, colour-mapped from the body's own tone through a navy core, electric blue, cyan and a soft glow to pink and warm feathered tips that fade to nothing, with fine grain. A progressive blur then defocuses from the sharp front to the melted rear. Eleven GPU passes, half-float in between.",
     passes: [
       { source: smearSourceSource, float: true },
       { source: smearBlurSource, constants: { blur_axis: [1, 0] }, float: true },
       { source: smearBlurSource, constants: { blur_axis: [0, 1] }, float: true },
       { source: smearFlowSource, constants: { has_tone: 1 }, float: true },
       { source: smearTraceSource, float: true },
-      { source: smearColorSource },
+      { source: smearFocusSource, constants: { focus_axis: [1, 0], focus_slot: 1 }, float: true },
+      { source: smearFocusSource, constants: { focus_axis: [0, 1], focus_slot: 1 }, float: true },
+      { source: smearColorSource, float: true },
+      { source: smearFocusSource, constants: { focus_axis: [1, 0], focus_slot: 0 }, float: true },
+      { source: smearFocusSource, constants: { focus_axis: [0, 1], focus_slot: 0 }, float: true },
+      { source: smearFinishSource },
     ],
     params: SMEAR_PARAMS,
   },
