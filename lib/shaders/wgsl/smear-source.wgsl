@@ -1,8 +1,10 @@
-// Smear, source pass: which parts of the subject feed the smear. The leading part of the
-// silhouette (the head of a walker, the face of a cat) stays sharp; ink only becomes smearable
-// once enough subject lies ahead of it along the direction of motion.
-// src = layer input.
-// Out: R = smearable ink, GBA = 0.
+// Smear, source pass: the subject's ink and where each pixel sits along the subject, front to back.
+// Looking both ways along the motion, `rear` is the share of the subject that lies ahead of a pixel:
+// 0 at the leading edge (a cat's face), 1 at the trailing edge and in the space behind it. The trace
+// pass blurs the photo more the further back a pixel sits, so the front stays sharp.
+// Looking through a band rather than a line lets legs and wisps follow the body beside them.
+// src = layer input. Half-float output.
+// Out: R = ink, G = rear × presence, B = presence (how much subject is in reach), A = 0.
 
 import { smear_dir, smear_ink } from "./smear-common.wgsl";
 
@@ -13,8 +15,7 @@ struct Params {
   softness: f32,
   invert: u32,
   angle: f32,
-  front_keep: f32,
-  front_softness: f32,
+  extent: f32,
   front_band: f32,
 }
 
@@ -22,7 +23,7 @@ struct Params {
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 
-const TAPS: i32 = 24;
+const TAPS: i32 = 32;
 
 fn ink_at(uv: vec2f) -> f32 {
   if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) {
@@ -31,25 +32,26 @@ fn ink_at(uv: vec2f) -> f32 {
   return smear_ink(textureSampleLevel(src, samp, uv, 0.0).rgb, params.threshold, params.softness, params.invert);
 }
 
+fn band_ink(uv: vec2f, band: vec2f) -> f32 {
+  return max(ink_at(uv), max(ink_at(uv + band), ink_at(uv - band)));
+}
+
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let aspect = params.resolution.x / params.resolution.y;
   let dir = smear_dir(params.angle);
-  let ink = ink_at(uv);
-  var smearable = ink;
-  if (params.front_keep > 0.0 && ink > 0.0) {
-    // Subject depth ahead of this pixel, toward the leading edge (against the smear).
-    let reach = (params.front_keep + params.front_softness) * 1.5 + 0.01;
-    let step = vec2f(-dir.x / aspect, -dir.y) * reach / f32(TAPS);
-    // Looking ahead through a band rather than a line lets legs and wisps count the body beside them.
-    let band = vec2f(dir.y / aspect, -dir.x) * params.front_band;
-    var depth = 0.0;
-    for (var i = 1; i <= TAPS; i++) {
-      let o = uv + step * f32(i);
-      depth += max(ink_at(o), max(ink_at(o + band), ink_at(o - band)));
-    }
-    depth *= reach / f32(TAPS);
-    let soft = max(params.front_softness, 1e-3);
-    smearable = ink * smoothstep(params.front_keep - soft, params.front_keep + soft, depth);
+  let step = vec2f(dir.x / aspect, dir.y) * params.extent / f32(TAPS);
+  let band = vec2f(dir.y / aspect, -dir.x) * params.front_band;
+  var ahead = 0.0;
+  var behind = 0.0;
+  for (var i = 1; i <= TAPS; i++) {
+    let o = step * f32(i);
+    ahead += band_ink(uv - o, band);
+    behind += band_ink(uv + o, band);
   }
-  return vec4f(smearable, 0.0, 0.0, 0.0);
+  let ink = ink_at(uv);
+  ahead = (ahead + 0.5 * ink) / f32(TAPS);
+  behind = (behind + 0.5 * ink) / f32(TAPS);
+  let presence = clamp((ahead + behind) * 6.0, 0.0, 1.0);
+  let rear = ahead / max(ahead + behind, 1e-4);
+  return vec4f(ink, rear * presence, presence, 0.0);
 }

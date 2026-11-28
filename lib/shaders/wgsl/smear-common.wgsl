@@ -1,4 +1,4 @@
-// Shared helpers for the Smear family (mask, flow, source, trace, color) and Fine grain.
+// Shared helpers for the Smear family (source, blur, flow, trace, color) and Fine grain.
 // Lengths are in "unit" space: the frame height is 1, x runs to the aspect ratio.
 
 export fn smear_hash(v_in: vec2u) -> f32 {
@@ -55,4 +55,11 @@ export fn smear_grain(px: vec2f, seed: u32) -> f32 {
   let a = smear_hash(p + vec2u(seed * 7919u, 77u));
   let b = smear_hash(p + vec2u(seed * 104729u + 31u, 191u));
   return a + b - 1.0;
+}
+
+// Smooth noise stretched along the smear: constant along a strand, varying across strands.
+export fn smear_strand(p: vec2f, dir: vec2f, scale: f32, seed: f32) -> f32 {
+  let n = vec2f(-dir.y, dir.x);
+  let x = vec2f(dot(p, n) * scale, dot(p, dir) * scale * 0.1) + vec2f(seed * 3.7, seed * 1.3);
+  return 0.65 * smear_noise(x) + 0.35 * smear_noise(x * 2.3 + vec2f(7.1, 2.9));
 }
