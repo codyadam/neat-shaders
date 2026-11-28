@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 const GROUP_ORDER: ShaderGroup[] = [
   "Painterly",
   "Stylized",
+  "Smear",
   "ASCII",
   "Blur",
   "Color",
