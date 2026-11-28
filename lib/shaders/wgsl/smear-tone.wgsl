@@ -1,6 +1,6 @@
-// Smear print, tone passes: the ink mask and a separable Gaussian blur of it.
+// Smear, mask passes: the subject mask and a separable Gaussian blur of it.
 // Pass `tone_axis` (1,0) reads the media; (0,1) reads the first pass.
-// Out: R = ink mask, G = blurred mask (stroke tone and contour direction), B = 0, A = ink mask.
+// Out: R = mask, G = blurred mask (soft body, used for depth and the outward aura field), B = 0, A = mask.
 
 import { smear_ink } from "./smear-common.wgsl";
 
@@ -11,7 +11,7 @@ struct Params {
   threshold: f32,
   softness: f32,
   invert: u32,
-  stroke_length: f32,
+  mask_blur: f32,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -30,8 +30,7 @@ fn tap(uv: vec2f, first: bool) -> f32 {
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let first = params.tone_axis.x > 0.5;
-  // Blur radius follows the stroke length, so strokes read the shape at their own scale.
-  let radius = max(params.stroke_length * 0.6, 0.004);
+  let radius = max(params.mask_blur, 0.002);
   let step = vec2f(params.tone_axis.x * params.resolution.y / params.resolution.x, params.tone_axis.y) * radius / f32(TAPS);
   let sigma = f32(TAPS) * 0.5;
   var acc = 0.0;

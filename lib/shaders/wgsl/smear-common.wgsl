@@ -1,4 +1,4 @@
-// Shared helpers for the Smear print family (tone, flow, drift, composite).
+// Shared helpers for the Smear family (mask, flow, source, trace, color) and Fine grain.
 // Lengths are in "unit" space: the frame height is 1, x runs to the aspect ratio.
 
 export fn smear_hash(v_in: vec2u) -> f32 {
@@ -46,22 +46,6 @@ export fn smear_ink(c: vec3f, threshold: f32, softness: f32, invert: u32) -> f32
 export fn smear_dir(angle: f32) -> vec2f {
   let a = radians(angle);
   return vec2f(cos(a), -sin(a));
-}
-
-// Jersey knit: alternating thread profiles with slubby threads; 1 is the top of a thread.
-export fn smear_fabric(px: vec2f, cell: f32) -> f32 {
-  let q = px / max(cell, 1.0);
-  let i = floor(q);
-  let f = fract(q);
-  let vertical = (i.x + i.y) % 2.0 < 1.0;
-  var profile = sin(f.y * 3.14159);
-  var thread = vec2f(floor(i.x / 5.0) + 900.0, i.y);
-  if (vertical) {
-    profile = sin(f.x * 3.14159);
-    thread = vec2f(i.x, floor(i.y / 5.0));
-  }
-  let slub = smear_hash2(thread + 4000.0);
-  return sqrt(max(profile, 0.0)) * (0.82 + 0.18 * slub);
 }
 
 // Fine film grain: triangular-distributed per-pixel noise in [-1, 1], so it reads as a soft

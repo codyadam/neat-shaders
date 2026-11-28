@@ -1,4 +1,4 @@
-// Smear print, flow pass: curl of an fbm potential in a frame stretched along the trail, a
+// Smear, flow pass: curl of an fbm potential in a frame stretched along the smear, a
 // divergence-free field whose streamlines curve and swirl. Animated flow walks the noise
 // around a circle, so the motion loops every `flow_period` seconds.
 // Out: RG = curl (0.5 + v / 8), B = potential, A = blurred tone carried over from the tone passes.

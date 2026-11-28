@@ -1,9 +1,10 @@
 import type { ParamDef, ShaderDefinition } from "./registry";
 import fineGrainSource from "./wgsl/fine-grain.wgsl";
-import smearCompositeSource from "./wgsl/smear-composite.wgsl";
-import smearDriftSource from "./wgsl/smear-drift.wgsl";
+import smearColorSource from "./wgsl/smear-color.wgsl";
 import smearFlowSource from "./wgsl/smear-flow.wgsl";
+import smearSourceSource from "./wgsl/smear-source.wgsl";
 import smearToneSource from "./wgsl/smear-tone.wgsl";
+import smearTraceSource from "./wgsl/smear-trace.wgsl";
 
 type Rgb = [number, number, number];
 
@@ -12,18 +13,14 @@ function hex(value: string): Rgb {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
-/** The iridescent palette: warm tips, pink fringe, cyan body, electric blue core, deep ink. */
+/** Navy-black core, electric blue, cyan, magenta fringe, warm tip, on a cool pale ground. */
 export const IRIDESCENT = {
-  tip: hex("#ffc48f"),
-  fringe: hex("#ff6fc4"),
-  light: hex("#46c6ff"),
-  sky: hex("#8d97ff"),
-  core: hex("#2f5dff"),
-  indigo: hex("#2414b0"),
-  deep: hex("#110a3c"),
-  ground: hex("#d8d7ea"),
-  blush: hex("#ffd3e6"),
-  magenta: hex("#ff4fb0"),
+  deep: hex("#0b0a2e"),
+  core: hex("#2236ff"),
+  light: hex("#38b6ff"),
+  fringe: hex("#ff4fd0"),
+  tip: hex("#ffab6b"),
+  ground: hex("#d7d8e8"),
 };
 
 const float = (
@@ -46,143 +43,119 @@ const color = (key: string, label: string, value: Rgb, section: string, descript
   description,
 });
 
-const MASK_PARAMS: ParamDef[] = [
-  float("threshold", "Threshold", 0, 1, 0.01, 0.45, "Ink", "Darkness where the subject starts to carry ink."),
-  float("softness", "Softness", 0, 0.5, 0.01, 0.18, "Ink"),
-  { type: "bool", key: "invert", label: "Invert", default: false, section: "Ink", description: "Light areas carry the ink instead of dark ones." },
-  float("seed", "Seed", 0, 99, 1, 7, "Ink", "Reshuffles strokes, flow and misregistration."),
-];
+const toggle = (key: string, label: string, value: boolean, section: string, description?: string): ParamDef => ({
+  type: "bool",
+  key,
+  label,
+  default: value,
+  section,
+  description,
+});
 
-const TRAIL_PARAMS: ParamDef[] = [
-  float("angle", "Angle", -180, 180, 1, 0, "Trail", "Direction the trail drags out, in degrees. 90 is up."),
-  float("trail_length", "Length", 0, 1.2, 0.01, 0.32, "Trail", "Longest trail, as a fraction of the frame height."),
-  float("front_keep", "Sharp front", 0, 0.5, 0.005, 0.08, "Trail", "Depth of subject, from its leading edge, that stays unsmeared."),
-  float("front_softness", "Front softness", 0, 0.3, 0.005, 0.1, "Trail"),
-  float("warp", "Flow warp", 0, 3, 0.01, 1, "Trail", "How hard the curl-noise flow bends the trail."),
-  float("noise_scale", "Flow scale", 0.5, 10, 0.1, 3, "Trail"),
-  float("noise_stretch", "Flow stretch", 0.5, 8, 0.1, 3, "Trail", "Stretches the flow along the trail so swirls read as wisps."),
-  float("spread", "Spread", 0, 1.5, 0.01, 0.3, "Trail", "Sideways scatter that feathers the trail edges."),
-  float("falloff", "Falloff", 0.2, 6, 0.05, 3, "Trail", "How fast ink thins down the trail."),
-  float("gain", "Gain", 0.1, 4, 0.05, 1.2, "Trail"),
-  float("streak", "Streak", 0, 1, 0.01, 0, "Trail", "Keeps the peak ink instead of the average: sharper, streakier trails."),
-  float("strands", "Strands", 0, 1, 0.01, 0.35, "Trail", "Splits the trail into strands along the flow."),
-  float("strand_width", "Strand width", 0.002, 0.1, 0.001, 0.028, "Trail"),
-  { type: "int", key: "samples", label: "Samples", min: 8, max: 128, default: 64, section: "Trail" },
-  color("trail_tip", "Tip", IRIDESCENT.tip, "Trail colors"),
-  color("trail_fringe", "Fringe", IRIDESCENT.fringe, "Trail colors"),
-  color("trail_light", "Light", IRIDESCENT.light, "Trail colors"),
-  color("trail_core", "Core", IRIDESCENT.core, "Trail colors"),
-  color("trail_deep", "Deep", IRIDESCENT.deep, "Trail colors", "The densest ink, and the unsmeared silhouette."),
-  float("tip_shift", "Tip shift", 0, 1, 0.01, 0.25, "Trail colors", "Shifts the ends of the trail toward the warm tip colors."),
-  float("haze", "Haze", 0, 1, 0.01, 0.5, "Trail colors"),
-  float("haze_radius", "Haze radius", 0.002, 0.08, 0.001, 0.02, "Trail colors"),
-  float("split", "Channel split", 0, 0.03, 0.0005, 0.004, "Trail colors", "Prism fringes along the trail."),
-  float("fade", "Edge fade", 0.001, 0.6, 0.005, 0.16, "Trail colors"),
-  float("levels_low", "Levels low", 0, 1, 0.01, 0.01, "Trail colors"),
-  float("levels_high", "Levels high", 0, 1, 0.01, 0.95, "Trail colors"),
-  float("trail_cover", "Cover subject", 0, 1, 0.01, 0, "Trail colors", "How much the trail paints over the subject itself."),
-];
+const SMEAR_PARAMS: ParamDef[] = [
+  float("threshold", "Threshold", 0, 1, 0.01, 0.45, "Mask", "Darkness where the subject starts."),
+  float("softness", "Softness", 0, 0.5, 0.01, 0.18, "Mask"),
+  toggle("invert", "Invert", false, "Mask", "Light subjects on a dark ground."),
+  float("mask_blur", "Body blur", 0.002, 0.2, 0.001, 0.03, "Mask", "Soft body used for the aura field and depth blur."),
+  float("seed", "Seed", 0, 99, 1, 7, "Mask"),
 
-const PRINT_PARAMS: ParamDef[] = [
-  float("strokes", "Strokes", 0, 6, 0.05, 2.6, "Print", "Strokes per cell. Lower is sparser."),
-  float("stroke_open", "Openness", 0, 1, 0.01, 0.3, "Print", "Skips strokes so the ground shows between marks."),
-  float("stroke_width", "Width", 0.0005, 0.03, 0.0005, 0.008, "Print", "Widest point of each blade."),
-  float("stroke_length", "Length", 0.01, 0.4, 0.005, 0.1, "Print"),
-  float("stroke_follow", "Follow shape", 0, 1, 0.01, 0.85, "Print", "Strokes run along contours instead of the brush angle."),
-  float("clustering", "Clustering", 0, 1, 0.01, 0.6, "Print", "Gathers strokes into patches with bare fabric between them."),
-  float("brush_angle", "Brush angle", -180, 180, 1, 70, "Print"),
-  float("dryness", "Dry brush", 0, 1, 0.01, 0.45, "Print", "Bristle gaps, and ink running out toward each stroke's tail."),
-  float("line_amount", "Keyline", 0, 1, 0.01, 0.4, "Print", "Thin features print whole as fine lines; solid shapes get a contour."),
-  float("line_weight", "Keyline weight", 0.5, 8, 0.1, 2.5, "Print", "Contour width in pixels at 1000px tall."),
-  float("misregister", "Misregister", 0, 0.03, 0.0005, 0.005, "Print", "How far each ink layer lands off register."),
-  float("underbase_amount", "Underbase", 0, 1, 0.01, 0.6, "Print", "A fatter, offset underbase copy under each stroke."),
-  float("accent_amount", "Accent", 0, 1, 0.01, 0.5, "Print", "Share of accent bursts: short spokes radiating from a center."),
-  color("ground", "Ground", IRIDESCENT.ground, "Inks"),
-  color("underbase", "Underbase", IRIDESCENT.blush, "Inks"),
-  color("ink_light", "Light ink", IRIDESCENT.sky, "Inks"),
-  color("ink_core", "Core ink", IRIDESCENT.core, "Inks"),
-  color("ink_deep", "Deep ink", IRIDESCENT.indigo, "Inks"),
-  color("accent", "Accent", IRIDESCENT.magenta, "Inks"),
-];
+  float("angle", "Angle", -180, 180, 1, 0, "Motion field", "Direction the smear drags out, in degrees. 90 is up."),
+  float("length", "Length", 0, 1.5, 0.01, 0.45, "Motion field", "Longest smear, as a fraction of the frame height."),
+  float("front_keep", "Sharp front", 0, 0.6, 0.005, 0.12, "Motion field", "Depth of subject from its leading edge that stays sharp."),
+  float("front_softness", "Front softness", 0, 0.4, 0.005, 0.1, "Motion field"),
+  float("front_band", "Front band", 0, 0.3, 0.005, 0.08, "Motion field", "Width the sharp-front test looks across, so legs follow the body."),
+  float("warp", "Flow warp", 0, 3, 0.01, 0.6, "Motion field", "How hard the curl-noise flow bends the smear."),
+  float("noise_scale", "Flow scale", 0.5, 10, 0.1, 2.5, "Motion field"),
+  float("noise_stretch", "Flow stretch", 0.5, 8, 0.1, 3, "Motion field", "Stretches the flow along the smear so swirls read as wisps."),
+  float("aura", "Aura", 0, 1, 0.01, 0, "Motion field", "Pushes the smear outward from the silhouette instead of along one direction."),
 
-const FINISH_PARAMS: ParamDef[] = [
-  float("fabric_amount", "Fabric", 0, 1, 0.01, 0.35, "Surface", "Knit texture the ink thins over."),
-  float("fabric_scale", "Fabric scale", 0.5, 4, 0.05, 1, "Surface"),
-  float("lighting", "Lighting", 0, 1, 0.01, 0.2, "Surface", "Soft window light from the upper right."),
-  float("grain_amount", "Grain", 0, 0.2, 0.001, 0.03, "Surface", "Fine 1px grain, strongest in the midtones."),
-  float("grain_chroma", "Grain color", 0, 1, 0.01, 0.25, "Surface"),
-];
+  float("cone", "Spread", 0, 1.5, 0.01, 0.35, "Blur", "Sideways spread that grows down the smear."),
+  float("dof", "Defocus", 0, 1, 0.01, 0.12, "Blur", "Disc blur that grows down the smear."),
+  float("edge_blur", "Rim blur", 0, 0.1, 0.001, 0.008, "Blur", "Depth-of-field from the mask: the rim of the body defocuses."),
+  float("falloff", "Falloff", 0, 8, 0.05, 2.2, "Blur", "How fast the smear thins toward its tips."),
+  float("gain", "Gain", 0.1, 4, 0.05, 1, "Blur"),
+  float("strands", "Strands", 0, 1, 0.01, 0.6, "Blur", "Fibrous streaks along the smear, stronger toward the tips."),
+  float("strand_scale", "Strand scale", 5, 200, 1, 35, "Blur"),
+  float("streak", "Streak", 0, 1, 0.01, 0, "Blur", "Keeps peak ink instead of the average: streakier."),
+  { type: "int", key: "samples", label: "Samples", min: 8, max: 160, default: 96, section: "Blur" },
+  toggle("noise_animate", "Living blur", false, "Blur", "Re-rolls the blur jitter every frame, like film."),
 
-const MOTION_PARAMS: ParamDef[] = [
-  { type: "bool", key: "flow_animate", label: "Flowing trail", default: false, section: "Motion", sectionCollapsed: true, description: "The curl field drifts and loops." },
-  float("flow_period", "Flow loop (s)", 1, 20, 0.5, 6, "Motion"),
-  { type: "bool", key: "boil", label: "Boil strokes", default: false, section: "Motion", description: "Redraws strokes a few times a second, like hand-drawn animation." },
-  float("boil_fps", "Boil rate", 1, 24, 1, 6, "Motion"),
-  float("wobble", "Register wobble", 0, 1, 0.01, 0.15, "Motion", "Boiling frames also jitter the misregistration."),
-];
+  {
+    type: "select",
+    key: "color_mode",
+    label: "Color map",
+    default: 0,
+    section: "Color",
+    options: [
+      { value: 0, label: "Ramp" },
+      { value: 1, label: "Thin film" },
+      { value: 2, label: "Mesh gradient" },
+      { value: 3, label: "Mono" },
+      { value: 4, label: "Spectral" },
+    ],
+  },
+  {
+    type: "select",
+    key: "spectral_order",
+    label: "Spectral tips",
+    default: 0,
+    section: "Color",
+    enabledWhen: { key: "color_mode", equals: 4 },
+    description: "Which channel's smear runs longest, and so colors the tips.",
+    options: [
+      { value: 0, label: "Magenta" },
+      { value: 1, label: "Cyan" },
+      { value: 2, label: "Warm" },
+    ],
+  },
+  { ...float("spectral_spread", "Spectral spread", 0, 1, 0.01, 0.6, "Color", "How much shorter the other channels' smears are."), enabledWhen: { key: "color_mode", equals: 4 } },
+  { ...float("absorb", "Absorb", 0.5, 12, 0.05, 5, "Color", "Spectral: ink strength; higher is a blacker core."), enabledWhen: { key: "color_mode", equals: 4 } },
+  float("trail_amount", "Amount", 0, 1, 0.01, 1, "Color"),
+  float("ramp_gamma", "Density curve", 0.2, 3, 0.01, 0.8, "Color", "Below 1 the core darkens sooner."),
+  float("tip_shift", "Warm tips", 0, 1.5, 0.01, 0.8, "Color", "Older ink leaks toward the fringe and tip colors."),
+  float("side_shift", "Warm rim", -1.5, 1.5, 0.01, 0.6, "Color", "One edge of the smear leans warmer."),
+  float("warm_patches", "Warm patches", 0, 2, 0.01, 0.6, "Color", "Soft patches of warm light stretched along the smear."),
+  float("fade", "Edge fade", 0.005, 0.8, 0.005, 0.3, "Color"),
+  float("film_freq", "Film cycles", 0.2, 6, 0.05, 1.2, "Color", "Thin film: palette cycles across the density range."),
+  float("mesh_motion", "Mesh drift", 0, 1, 0.01, 0.4, "Color", "Mesh gradient: how far the control points wander."),
+  float("hue_speed", "Hue drift", -2, 2, 0.05, 0, "Color", "Thin film: palette turns per loop."),
 
-const TONE_PASSES = [
-  { source: smearToneSource, constants: { tone_axis: [1, 0] } },
-  { source: smearToneSource, constants: { tone_axis: [0, 1] } },
+  color("deep", "Core", IRIDESCENT.deep, "Palette"),
+  color("core", "Blue", IRIDESCENT.core, "Palette"),
+  color("light", "Cyan", IRIDESCENT.light, "Palette"),
+  color("fringe", "Fringe", IRIDESCENT.fringe, "Palette"),
+  color("tip", "Tip", IRIDESCENT.tip, "Palette"),
+
+  float("subject_keep", "Sharp subject", 0, 1, 0.01, 1, "Subject & ground", "Keeps the unsmeared part of the subject photographic."),
+  float("subject_tint", "Subject tint", 0, 1, 0.01, 0, "Subject & ground", "Pulls the sharp subject toward the core color."),
+  float("source_keep", "Keep photo", 0, 1, 0.01, 1, "Subject & ground", "Shows the media under the smear instead of a flat ground."),
+  color("ground", "Ground", IRIDESCENT.ground, "Subject & ground"),
+  float("lighting", "Lighting", 0, 1, 0.01, 0.15, "Subject & ground", "Soft studio falloff toward the corners."),
+
+  float("grain_amount", "Grain", 0, 0.2, 0.001, 0.03, "Grain", "Fine 1px grain, strongest in the midtones."),
+  float("grain_chroma", "Grain color", 0, 1, 0.01, 0.15, "Grain"),
+  toggle("grain_animate", "Animated grain", false, "Grain"),
+
+  toggle("flow_animate", "Flowing", false, "Animation", "The flow drifts and loops; mesh and film colors follow."),
+  float("flow_period", "Loop (s)", 1, 20, 0.5, 4, "Animation"),
 ];
 
 export const SMEAR_SHADERS: ShaderDefinition[] = [
   {
-    id: "smear-print",
-    name: "Smear print",
-    group: "Print",
+    id: "iridescent-smear",
+    name: "Iridescent smear",
+    group: "Smear",
     description:
-      "Dry-brush screen print in misregistered inks on a knit ground, with a curl-noise drift trail and fine grain. Five GPU passes.",
+      "Motion smear off a dark silhouette: the front stays sharp while the body drags into a soft, widening blur along a curl-noise field, gradient-mapped from a navy core through electric blue and cyan to pink and warm fringes, with fine grain. Six GPU passes.",
     passes: [
-      ...TONE_PASSES,
+      { source: smearToneSource, constants: { tone_axis: [1, 0] } },
+      { source: smearToneSource, constants: { tone_axis: [0, 1] } },
       { source: smearFlowSource, constants: { has_tone: 1 } },
-      { source: smearDriftSource },
-      { source: smearCompositeSource },
+      { source: smearSourceSource },
+      { source: smearTraceSource },
+      { source: smearColorSource },
     ],
-    params: [
-      float("print_amount", "Print", 0, 1, 0.01, 1, "Mix"),
-      float("trail_amount", "Trail", 0, 1, 0.01, 0.7, "Mix"),
-      float("source_keep", "Keep source", 0, 1, 0.01, 0, "Mix", "Shows the media under the trail when the print is off."),
-      ...MASK_PARAMS,
-      ...TRAIL_PARAMS,
-      ...PRINT_PARAMS,
-      ...FINISH_PARAMS,
-      ...MOTION_PARAMS,
-    ],
-  },
-  {
-    id: "screen-print",
-    name: "Screen print",
-    group: "Print",
-    description: "Thin, open dry-brush strokes in misregistered inks on a knit ground. Three GPU passes.",
-    passes: [...TONE_PASSES, { source: smearCompositeSource, constants: { print_amount: 1, trail_amount: 0, source_keep: 0 } }],
-    params: [
-      ...MASK_PARAMS,
-      ...PRINT_PARAMS,
-      ...FINISH_PARAMS,
-      ...MOTION_PARAMS.filter((p) => !p.key.startsWith("flow")),
-    ],
-  },
-  {
-    id: "drift-trail",
-    name: "Drift trail",
-    group: "Print",
-    description: "Curl-noise flow-field smear with an iridescent ramp, prism split and haze. Three GPU passes.",
-    passes: [
-      { source: smearFlowSource, constants: { has_tone: 0 } },
-      { source: smearDriftSource },
-      { source: smearCompositeSource, constants: { print_amount: 0, trail_amount: 1 } },
-    ],
-    params: [
-      ...MASK_PARAMS,
-      float("source_keep", "Keep source", 0, 1, 0.01, 1, "Ink", "Shows the media under the trail instead of the ground color."),
-      color("ground", "Ground", IRIDESCENT.ground, "Ink"),
-      ...TRAIL_PARAMS,
-      float("lighting", "Lighting", 0, 1, 0.01, 0, "Surface"),
-      float("grain_amount", "Grain", 0, 0.2, 0.001, 0, "Surface"),
-      float("grain_chroma", "Grain color", 0, 1, 0.01, 0.25, "Surface"),
-      ...MOTION_PARAMS.filter((p) => p.key.startsWith("flow")),
-    ],
+    params: SMEAR_PARAMS,
   },
   {
     id: "fine-grain",

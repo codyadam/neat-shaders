@@ -29,7 +29,7 @@ export type ParamValue =
 export type ShaderGroup =
   | "Painterly"
   | "Stylized"
-  | "Print"
+  | "Smear"
   | "ASCII"
   | "Blur"
   | "Color"
