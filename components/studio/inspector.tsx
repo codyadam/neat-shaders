@@ -1,15 +1,25 @@
 "use client";
 
 import * as React from "react";
-import { ClipboardCopy, ClipboardPaste, Dices, Download, Link2, Link2Off, Pause, Play, Plus, Repeat, RotateCcw, Scan, Upload } from "lucide-react";
+import { SelectControl, Slider, TextControl, Toggle } from "dialkit";
+import {
+  ClipboardCopy,
+  ClipboardPaste,
+  Dices,
+  Download,
+  Link2,
+  Link2Off,
+  Pause,
+  Play,
+  Plus,
+  Repeat,
+  RotateCcw,
+  Scan,
+  Upload,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { Slider } from "@/components/ui/slider";
-import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { NumberField, ParamControl } from "@/components/studio/param-control";
 import { ParamGroup } from "@/components/studio/param-group";
@@ -46,9 +56,9 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="space-y-3 px-3 py-3">
-      <div className="flex h-6 items-center justify-between">
-        <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
+    <section className="space-y-2.5 px-3 py-3">
+      <div className="flex h-5 items-center justify-between">
+        <h3 className="text-[11px] font-medium tracking-wide text-white/50 uppercase">{title}</h3>
         {action}
       </div>
       {children}
@@ -59,7 +69,10 @@ function Section({
 export function Inspector() {
   const frame = useStudio(selectSelectedFrame);
   return (
-    <aside className="flex w-72 shrink-0 flex-col border-l bg-background">
+    <aside
+      data-mode="inline"
+      className="dialkit-root flex w-72 shrink-0 flex-col border-l border-white/[0.08] bg-[#181818]"
+    >
       {frame ? <FrameInspector frame={frame} /> : <EmptyInspector />}
     </aside>
   );
@@ -87,8 +100,8 @@ function EmptyInspector() {
             ["Compare original", "Space (hold)"],
           ].map(([k, v]) => (
             <React.Fragment key={k}>
-              <dt className="text-muted-foreground">{k}</dt>
-              <dd className="text-right font-mono">{v}</dd>
+              <dt className="text-white/50">{k}</dt>
+              <dd className="text-right font-mono text-white/80">{v}</dd>
             </React.Fragment>
           ))}
         </dl>
@@ -103,24 +116,21 @@ function FrameInspector({ frame }: { frame: Frame }) {
   const { setExportOpen } = useStudio.getState();
 
   return (
-    <ScrollArea className="h-full">
-      <FrameSection frame={frame} asset={asset} />
-      <Separator />
-      {asset && <MediaSection frame={frame} asset={asset} />}
-      <Separator />
-      <ShaderStackSection frame={frame} layer={layer} />
-      <Separator />
-      <Section title="Export">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <ScrollArea className="min-h-0 flex-1">
+        <FrameSection frame={frame} asset={asset} />
+        <Separator className="bg-white/[0.06]" />
+        {asset && <MediaSection frame={frame} asset={asset} />}
+        <Separator className="bg-white/[0.06]" />
+        <ShaderStackSection frame={frame} layer={layer} />
+      </ScrollArea>
+      <div className="border-t border-white/[0.08] p-3">
         <Button className="w-full" size="sm" onClick={() => setExportOpen(true)}>
           <Download data-icon="inline-start" />
           Export {asset?.kind === "video" ? "video or still" : "image"}
         </Button>
-        <p className="text-[11px] leading-snug text-muted-foreground">
-          Renders at the frame resolution (or a scale of it), independent of on-canvas zoom. Export always includes the
-          shader stack.
-        </p>
-      </Section>
-    </ScrollArea>
+      </div>
+    </div>
   );
 }
 
@@ -128,7 +138,7 @@ function ShaderStackSection({ frame, layer }: { frame: Frame; layer: ShaderLayer
   const { addLayer } = useStudio.getState();
   return (
     <Section
-      title="Shader stack"
+      title="Shaders"
       action={
         <div className="flex items-center gap-0.5">
           <Tooltip>
@@ -158,14 +168,11 @@ function ShaderStackSection({ frame, layer }: { frame: Frame; layer: ShaderLayer
         </div>
       }
     >
-      <p className="text-[11px] leading-snug text-muted-foreground">
-        Output of each layer feeds the next. Click a layer to edit it, or copy the stack as JSON onto another frame.
-      </p>
       <ShaderStackList frame={frame} />
       {layer ? (
         <LayerEditor frame={frame} layer={layer} />
       ) : (
-        <p className="text-[11px] leading-snug text-muted-foreground">Select a shader layer to edit its parameters.</p>
+        <p className="text-[11px] text-white/45">Select a shader layer to edit.</p>
       )}
     </Section>
   );
@@ -223,31 +230,30 @@ function LayerEditor({ frame, layer }: { frame: Frame; layer: ShaderLayer }) {
   );
 
   return (
-    <div className="space-y-3 border-t border-border/70 pt-3">
-      <div className="flex h-6 items-center justify-between">
-        <h4 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Shader</h4>
-        <div className="flex items-center gap-0.5">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-xs" onClick={() => randomizeLayerParams(frame.id, layer.id)}>
-                <Dices />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="left">Randomize parameters</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-xs" onClick={() => resetLayerParams(frame.id, layer.id)}>
-                <RotateCcw />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="left">Reset parameters</TooltipContent>
-          </Tooltip>
+    <div className="space-y-2.5 border-t border-white/[0.06] pt-3">
+      <div className="flex items-center gap-1.5">
+        <div className="min-w-0 flex-1">
+          <ShaderCombobox value={layer.shaderId} onChange={(id) => setLayerShader(frame.id, layer.id, id)} />
         </div>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon-xs" onClick={() => randomizeLayerParams(frame.id, layer.id)}>
+              <Dices />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="left">Randomize parameters</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon-xs" onClick={() => resetLayerParams(frame.id, layer.id)}>
+              <RotateCcw />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="left">Reset parameters</TooltipContent>
+        </Tooltip>
       </div>
-      <ShaderCombobox value={layer.shaderId} onChange={(id) => setLayerShader(frame.id, layer.id, id)} />
-      <p className="text-[11px] leading-snug text-muted-foreground">{shader.description}</p>
-      <div className="space-y-3 pt-1">
+
+      <div className="space-y-1.5">
         {paramGroups.map((group) => (
           <ParamGroup
             key={group.title || "parameters"}
@@ -258,97 +264,72 @@ function LayerEditor({ frame, layer }: { frame: Frame; layer: ShaderLayer }) {
           </ParamGroup>
         ))}
       </div>
-      <ParamGroup title="Blend">
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <Label className="text-xs text-muted-foreground">Opacity</Label>
-            <span className="font-mono text-[11px] tabular-nums">{layer.opacity.toFixed(2)}</span>
-          </div>
-          <Slider
-            min={0}
-            max={1}
-            step={0.01}
-            value={[layer.opacity]}
-            onValueChange={([v]) => updateLayer(frame.id, layer.id, { opacity: v })}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs text-muted-foreground">Mask</Label>
-          <div className="flex gap-1">
-            <Select
+
+      <ParamGroup title="Blend" defaultOpen={false}>
+        <Slider
+          label="Opacity"
+          min={0}
+          max={1}
+          step={0.01}
+          value={layer.opacity}
+          onChange={(v) => updateLayer(frame.id, layer.id, { opacity: v })}
+        />
+        <div className="flex items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            <SelectControl
+              label="Mask"
               value={layer.maskAssetId ?? "none"}
-              onValueChange={(v) => updateLayer(frame.id, layer.id, { maskAssetId: v === "none" ? null : v })}
-            >
-              <SelectTrigger className="h-8 min-w-0 flex-1 text-xs">
-                <SelectValue placeholder="No mask" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none" className="text-xs">
-                  None
-                </SelectItem>
-                {assets.map((a) => (
-                  <SelectItem key={a.id} value={a.id} className="text-xs">
-                    {truncateName(a.name)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 px-2 text-xs"
-              disabled={busy}
-              onClick={async () => {
-                const ids = await openPicker({ placeFrames: false });
-                if (ids[0]) updateLayer(frame.id, layer.id, { maskAssetId: ids[0] });
-              }}
-            >
-              <Upload data-icon="inline-start" />
-              Import
-            </Button>
+              options={[
+                { value: "none", label: "None" },
+                ...assets.map((a) => ({ value: a.id, label: truncateName(a.name) })),
+              ]}
+              onChange={(v) => updateLayer(frame.id, layer.id, { maskAssetId: v === "none" ? null : v })}
+            />
           </div>
-          <p className="text-[11px] leading-snug text-muted-foreground">
-            Another imported image or video, used as a luma mask. A depth map here gives a depth-of-field look on blur.
-          </p>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="h-8 w-8 shrink-0 rounded-lg border border-white/[0.08] bg-white/[0.05] hover:bg-white/[0.09]"
+                disabled={busy}
+                aria-label="Import mask"
+                onClick={async () => {
+                  const ids = await openPicker({ placeFrames: false });
+                  if (ids[0]) updateLayer(frame.id, layer.id, { maskAssetId: ids[0] });
+                }}
+              >
+                <Upload className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="left">Import mask</TooltipContent>
+          </Tooltip>
         </div>
-        <div className={cn("flex items-center justify-between", !maskOn && "opacity-50")}>
-          <Label className="text-xs text-muted-foreground" htmlFor="mask-invert">
-            Invert mask
-          </Label>
-          <Switch
-            id="mask-invert"
-            size="sm"
+        <div className={cn(!maskOn && "pointer-events-none opacity-40")}>
+          <Toggle
+            label="Invert mask"
             checked={layer.maskInvert}
-            disabled={!maskOn}
-            onCheckedChange={(v) => updateLayer(frame.id, layer.id, { maskInvert: v })}
+            onChange={(v) => updateLayer(frame.id, layer.id, { maskInvert: v })}
           />
         </div>
-        <div className={cn("space-y-1.5", !maskOn && "opacity-50")}>
-          <div className="flex items-center justify-between">
-            <Label className="text-xs text-muted-foreground">Feather</Label>
-            <span className="font-mono text-[11px] tabular-nums">{layer.maskFeather.toFixed(1)}</span>
-          </div>
+        <div className={cn(!maskOn && "pointer-events-none opacity-40")}>
           <Slider
+            label="Feather"
             min={0}
             max={8}
             step={0.1}
-            value={[layer.maskFeather]}
-            disabled={!maskOn}
-            onValueChange={([v]) => updateLayer(frame.id, layer.id, { maskFeather: v })}
+            value={layer.maskFeather}
+            onChange={(v) => updateLayer(frame.id, layer.id, { maskFeather: v })}
           />
         </div>
-        <div className={cn("space-y-1.5", !maskOn && "opacity-50")}>
-          <div className="flex items-center justify-between">
-            <Label className="text-xs text-muted-foreground">Mask contrast</Label>
-            <span className="font-mono text-[11px] tabular-nums">{layer.maskContrast.toFixed(2)}</span>
-          </div>
+        <div className={cn(!maskOn && "pointer-events-none opacity-40")}>
           <Slider
+            label="Mask contrast"
             min={0}
             max={4}
             step={0.05}
-            value={[layer.maskContrast]}
-            disabled={!maskOn}
-            onValueChange={([v]) => updateLayer(frame.id, layer.id, { maskContrast: v })}
+            value={layer.maskContrast}
+            onChange={(v) => updateLayer(frame.id, layer.id, { maskContrast: v })}
           />
         </div>
       </ParamGroup>
@@ -374,103 +355,89 @@ function FrameSection({ frame, asset }: { frame: Frame; asset?: Asset }) {
     <Section
       title="Frame"
       action={
-        <div className="flex items-center gap-1">
-          <Label htmlFor="frame-visible" className="text-[11px] text-muted-foreground">
-            Visible
-          </Label>
-          <Switch
-            id="frame-visible"
-            size="sm"
-            checked={frame.visible}
-            onCheckedChange={(v) => updateFrame(frame.id, { visible: v })}
-          />
-        </div>
-      }
-    >
-      <Input
-        value={frame.name}
-        onChange={(e) => updateFrame(frame.id, { name: e.target.value })}
-        className="h-8 text-xs"
-        aria-label="Frame name"
-      />
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="X">
-          <NumberField
-            value={frame.x}
-            onChange={(v) => updateFrame(frame.id, { x: Math.round(v) })}
-            step={1}
-          />
-        </Field>
-        <Field label="Y">
-          <NumberField
-            value={frame.y}
-            onChange={(v) => updateFrame(frame.id, { y: Math.round(v) })}
-            step={1}
-          />
-        </Field>
-        <Field label="W">
-          <NumberField
-            value={frame.width}
-            onChange={(v) => setSize({ width: Math.round(v) })}
-            min={1}
-            step={1}
-          />
-        </Field>
-        <Field label="H">
-          <NumberField
-            value={frame.height}
-            onChange={(v) => setSize({ height: Math.round(v) })}
-            min={1}
-            step={1}
-          />
-        </Field>
-      </div>
-      <p className="text-[11px] leading-snug text-muted-foreground">
-        W and H are the pixel grid the shader stack runs on. Doubling them upsamples the source so
-        effects see four times as many pixels.
-      </p>
-      <div className="flex items-center gap-1">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant={lockAspect ? "secondary" : "ghost"}
-              size="icon-sm"
-              onClick={() => setLockAspect((v) => !v)}
-              aria-label="Lock aspect ratio"
-            >
-              {lockAspect ? <Link2 /> : <Link2Off />}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">
-            {lockAspect ? "Aspect ratio locked" : "Aspect ratio free"}
-          </TooltipContent>
-        </Tooltip>
-        {asset && (
+        <div className="flex items-center gap-0.5">
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => updateFrame(frame.id, { width: asset.width, height: asset.height })}
+                variant={lockAspect ? "secondary" : "ghost"}
+                size="icon-xs"
+                onClick={() => setLockAspect((v) => !v)}
+                aria-label="Lock aspect ratio"
               >
-                <Scan data-icon="inline-start" />
-                Native size
+                {lockAspect ? <Link2 /> : <Link2Off />}
               </Button>
             </TooltipTrigger>
             <TooltipContent side="bottom">
-              Resize to {asset.width} × {asset.height}
+              {lockAspect ? "Aspect ratio locked" : "Aspect ratio free"}
             </TooltipContent>
           </Tooltip>
-        )}
-        <div className="flex-1" />
-        <Label htmlFor="frame-locked" className="text-[11px] text-muted-foreground">
-          Lock
-        </Label>
-        <Switch
-          id="frame-locked"
-          size="sm"
+          {asset && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Native size"
+                  onClick={() => updateFrame(frame.id, { width: asset.width, height: asset.height })}
+                >
+                  <Scan />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                Native size ({asset.width} × {asset.height})
+              </TooltipContent>
+            </Tooltip>
+          )}
+        </div>
+      }
+    >
+      <div className="space-y-1.5">
+        <TextControl
+          label="Name"
+          value={frame.name}
+          onChange={(v) => updateFrame(frame.id, { name: v })}
+        />
+        <div className="grid grid-cols-2 gap-1.5">
+          <Field label="X">
+            <NumberField
+              value={frame.x}
+              onChange={(v) => updateFrame(frame.id, { x: Math.round(v) })}
+              step={1}
+            />
+          </Field>
+          <Field label="Y">
+            <NumberField
+              value={frame.y}
+              onChange={(v) => updateFrame(frame.id, { y: Math.round(v) })}
+              step={1}
+            />
+          </Field>
+          <Field label="W">
+            <NumberField
+              value={frame.width}
+              onChange={(v) => setSize({ width: Math.round(v) })}
+              min={1}
+              step={1}
+            />
+          </Field>
+          <Field label="H">
+            <NumberField
+              value={frame.height}
+              onChange={(v) => setSize({ height: Math.round(v) })}
+              min={1}
+              step={1}
+            />
+          </Field>
+        </div>
+        <Toggle
+          label="Visible"
+          checked={frame.visible}
+          onChange={(v) => updateFrame(frame.id, { visible: v })}
+        />
+        <Toggle
+          label="Locked"
           checked={frame.locked}
-          onCheckedChange={(v) => updateFrame(frame.id, { locked: v })}
+          onChange={(v) => updateFrame(frame.id, { locked: v })}
         />
       </div>
     </Section>
@@ -480,7 +447,7 @@ function FrameSection({ frame, asset }: { frame: Frame; asset?: Asset }) {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-1.5">
-      <span className="w-3 text-[11px] text-muted-foreground">{label}</span>
+      <span className="w-3 text-[11px] text-white/45">{label}</span>
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
@@ -491,36 +458,30 @@ function MediaSection({ frame, asset }: { frame: Frame; asset: Asset }) {
   const { updateFrame } = useStudio.getState();
   return (
     <Section title="Media">
-      <div className="flex gap-2.5">
+      <div className="flex items-center gap-2.5">
         <div
-          className="size-14 shrink-0 rounded-md border bg-cover bg-center"
+          className="size-11 shrink-0 rounded-lg border border-white/[0.08] bg-cover bg-center"
           style={{ backgroundImage: `url(${asset.thumbnail})` }}
         />
-        <div className="min-w-0 flex-1 text-[11px] leading-relaxed">
-          <div className="truncate font-medium" title={asset.name}>
+        <div className="min-w-0 flex-1 text-[11px] leading-snug">
+          <div className="truncate font-medium text-white/90" title={asset.name}>
             {truncateName(asset.name)}
           </div>
-          <div className="text-muted-foreground">
+          <div className="text-white/50">
             {asset.width} × {asset.height} · {formatBytes(asset.fileSize)}
           </div>
-          <div className="text-muted-foreground">
-            {asset.kind === "video" ? `Video · ${formatDuration(asset.duration ?? 0)}` : "Image"}
-          </div>
+          {asset.kind === "video" && (
+            <div className="text-white/50">Video · {formatDuration(asset.duration ?? 0)}</div>
+          )}
         </div>
       </div>
       {assets.length > 1 && (
-        <Select value={frame.assetId} onValueChange={(v) => updateFrame(frame.id, { assetId: v })}>
-          <SelectTrigger className="h-8 w-full text-xs [&>span]:truncate">
-            <SelectValue placeholder="Replace media" />
-          </SelectTrigger>
-          <SelectContent className="max-w-64">
-            {assets.map((a) => (
-              <SelectItem key={a.id} value={a.id} className="text-xs" title={a.name}>
-                <span className="truncate">{truncateName(a.name)}</span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SelectControl
+          label="Source"
+          value={frame.assetId}
+          options={assets.map((a) => ({ value: a.id, label: truncateName(a.name) }))}
+          onChange={(v) => updateFrame(frame.id, { assetId: v })}
+        />
       )}
       {asset.kind === "video" && <VideoControls assetId={asset.id} />}
     </Section>
@@ -542,7 +503,6 @@ function readVideo(assetId: string): VideoSnapshot | null {
 
 function VideoControls({ assetId }: { assetId: string }) {
   const [snap, setSnap] = React.useState<VideoSnapshot | null>(() => readVideo(assetId));
-  const scrubbingRef = React.useRef(false);
 
   React.useEffect(() => {
     let raf = 0;
@@ -570,11 +530,11 @@ function VideoControls({ assetId }: { assetId: string }) {
   if (!snap) return null;
 
   return (
-    <div className="space-y-2 rounded-lg border p-2">
-      <div className="flex items-center gap-1.5">
+    <div className="space-y-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] p-2">
+      <div className="flex items-center gap-1">
         <Button
           variant="secondary"
-          size="icon-sm"
+          size="icon-xs"
           aria-label={snap.paused ? "Play" : "Pause"}
           onClick={() => {
             const v = getVideo(assetId);
@@ -589,7 +549,7 @@ function VideoControls({ assetId }: { assetId: string }) {
           <TooltipTrigger asChild>
             <Button
               variant={snap.loop ? "secondary" : "ghost"}
-              size="icon-sm"
+              size="icon-xs"
               aria-label="Loop"
               onClick={() => {
                 const v = getVideo(assetId);
@@ -601,26 +561,22 @@ function VideoControls({ assetId }: { assetId: string }) {
           </TooltipTrigger>
           <TooltipContent side="bottom">Loop playback</TooltipContent>
         </Tooltip>
-        <span className="ml-auto font-mono text-[11px] text-muted-foreground tabular-nums">
+        <span className="ml-auto font-mono text-[11px] text-white/50 tabular-nums">
           {formatDuration(snap.currentTime)} / {formatDuration(snap.duration)}
         </span>
       </div>
       <Slider
+        label="Time"
         min={0}
         max={Math.max(0.01, snap.duration)}
         step={1 / 60}
-        value={[snap.currentTime]}
-        onValueChange={([t]) => {
+        unit="s"
+        value={snap.currentTime}
+        onChange={(t) => {
           const v = getVideo(assetId);
           if (!v) return;
-          if (!scrubbingRef.current) {
-            scrubbingRef.current = true;
-            v.pause();
-          }
+          if (!v.paused) v.pause();
           v.currentTime = t;
-        }}
-        onValueCommit={() => {
-          scrubbingRef.current = false;
         }}
       />
     </div>

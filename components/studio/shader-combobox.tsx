@@ -84,7 +84,12 @@ export function ShaderCombobox({
       }}
     >
       <PopoverTrigger asChild>
-        <Button variant="outline" role="combobox" aria-expanded={open} className="h-8 w-full justify-between text-xs">
+        <Button
+          variant="ghost"
+          role="combobox"
+          aria-expanded={open}
+          className="h-8 w-full justify-between rounded-lg border border-white/[0.08] bg-white/[0.05] px-2.5 text-xs hover:bg-white/[0.09]"
+        >
           <span className="truncate">{selected.name}</span>
           <ChevronsUpDown className="size-3.5 opacity-50" />
         </Button>

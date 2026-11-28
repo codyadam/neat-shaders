@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { CURVE_MAX_POINTS, IDENTITY_CURVE, normalizeCurve, type CurvePoint } from "@/lib/shaders/param-values";
 import { cn } from "@/lib/utils";
 
@@ -63,14 +62,14 @@ export function CurveEditor({
   const d = points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x * 100} ${(1 - p.y) * 100}`).join(" ");
 
   return (
-    <div className={cn("space-y-1.5", disabled && "pointer-events-none opacity-50")}>
+    <div className={cn("space-y-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] p-2", disabled && "pointer-events-none opacity-40")}>
       <div className="flex items-center justify-between gap-2">
-        <Label className="text-xs text-muted-foreground">{label}</Label>
+        <span className="text-xs text-white/70">{label}</span>
         <Button
           type="button"
           variant="ghost"
           size="xs"
-          className="h-6 px-1.5 text-[10px]"
+          className="h-5 px-1.5 text-[10px] text-white/60 hover:text-white"
           disabled={disabled}
           onClick={() => onChange(IDENTITY_CURVE.map((p) => ({ ...p })))}
         >
@@ -80,7 +79,7 @@ export function CurveEditor({
       <svg
         ref={svgRef}
         viewBox="0 0 100 100"
-        className="aspect-square w-full touch-none rounded-md border bg-muted/40"
+        className="aspect-square w-full touch-none rounded-md border border-white/[0.08] bg-black/30"
         role="img"
         aria-label={description ?? `${label} curve`}
         onPointerDown={(event) => {

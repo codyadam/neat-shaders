@@ -31,13 +31,13 @@ import { cn, truncateName } from "@/lib/utils";
 
 export function LeftPanel() {
   return (
-    <aside className="flex w-64 shrink-0 flex-col border-r bg-background">
+    <aside className="flex w-60 shrink-0 flex-col border-r border-white/[0.08] bg-[#181818]">
       <Tabs defaultValue="layers" className="flex min-h-0 flex-1 flex-col gap-0">
-        <TabsList variant="line" className="h-10 w-full justify-start rounded-none border-b px-2">
-          <TabsTrigger value="layers" className="flex-none px-2">
+        <TabsList variant="line" className="h-9 w-full justify-start rounded-none border-b border-white/[0.08] px-2">
+          <TabsTrigger value="layers" className="flex-none px-2 text-xs">
             Layers
           </TabsTrigger>
-          <TabsTrigger value="assets" className="flex-none px-2">
+          <TabsTrigger value="assets" className="flex-none px-2 text-xs">
             Assets
           </TabsTrigger>
         </TabsList>
