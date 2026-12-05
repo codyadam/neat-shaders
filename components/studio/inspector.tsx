@@ -15,12 +15,12 @@ import {
   Repeat,
   RotateCcw,
   Scan,
-  Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { AssetPicker } from "@/components/studio/asset-picker";
 import { NumberField, ParamControl } from "@/components/studio/param-control";
 import { ParamGroup } from "@/components/studio/param-group";
 import { ShaderCombobox } from "@/components/studio/shader-combobox";
@@ -211,7 +211,9 @@ function LayerEditor({ frame, layer }: { frame: Frame; layer: ShaderLayer }) {
       disabled={!isParamEnabled(p, layer.params)}
       value={layer.params[p.key] ?? p.default}
       assets={assets}
+      frameAssetId={frame.assetId}
       onImportAsset={async () => (await openPicker({ placeFrames: false }))[0] ?? null}
+      importDisabled={busy}
       onChange={(v) => {
         if (shader.id === "color-map" && p.key === "preset") {
           const next = Number(v);
@@ -276,37 +278,16 @@ function LayerEditor({ frame, layer }: { frame: Frame; layer: ShaderLayer }) {
           value={layer.opacity}
           onChange={(v) => updateLayer(frame.id, layer.id, { opacity: v })}
         />
-        <div className="flex items-center gap-1.5">
-          <div className="min-w-0 flex-1">
-            <SelectControl
-              label="Mask"
-              value={layer.maskAssetId ?? "none"}
-              options={[
-                { value: "none", label: "None" },
-                ...assets.map((a) => ({ value: a.id, label: truncateName(a.name) })),
-              ]}
-              onChange={(v) => updateLayer(frame.id, layer.id, { maskAssetId: v === "none" ? null : v })}
-            />
-          </div>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="h-8 w-8 shrink-0 rounded-lg border border-white/[0.08] bg-white/[0.05] hover:bg-white/[0.09]"
-                disabled={busy}
-                aria-label="Import mask"
-                onClick={async () => {
-                  const ids = await openPicker({ placeFrames: false });
-                  if (ids[0]) updateLayer(frame.id, layer.id, { maskAssetId: ids[0] });
-                }}
-              >
-                <Upload className="size-3.5" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="left">Import mask</TooltipContent>
-          </Tooltip>
-        </div>
+        <AssetPicker
+          label="Mask"
+          value={layer.maskAssetId ?? ""}
+          onChange={(id) => updateLayer(frame.id, layer.id, { maskAssetId: id || null })}
+          assets={assets}
+          frameAssetId={frame.assetId}
+          match={/mask|matte|alpha/i}
+          onImport={async () => (await openPicker({ placeFrames: false }))[0] ?? null}
+          importDisabled={busy}
+        />
         <div className={cn(!maskOn && "pointer-events-none opacity-40")}>
           <Toggle
             label="Invert mask"
