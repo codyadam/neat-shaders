@@ -2,15 +2,14 @@
 
 import * as React from "react";
 import { ColorControl, DialPad, SelectControl, Slider, TextControl, Toggle } from "dialkit";
-import { Upload } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { AssetPicker } from "@/components/studio/asset-picker";
 import { ColorRangeControl } from "@/components/studio/color-range-control";
 import { CurveEditor } from "@/components/studio/curve-editor";
 import { normalizeColorRange, normalizeCurve, type ColorRangeValue, type CurvePoint } from "@/lib/shaders/param-values";
 import type { ParamDef, ParamValue } from "@/lib/shaders/registry";
-import { cn, truncateName } from "@/lib/utils";
+import type { Asset } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 interface ParamControlProps {
   def: ParamDef;
@@ -18,9 +17,12 @@ interface ParamControlProps {
   onChange: (value: ParamValue) => void;
   disabled?: boolean;
   /** Choices for `asset` params. */
-  assets?: readonly { id: string; name: string }[];
+  assets?: readonly Asset[];
+  /** The edited frame's own media, offered as a suggestion by `asset` params. */
+  frameAssetId?: string;
   /** Import a file for an `asset` param; resolves to the new asset id. */
   onImportAsset?: () => Promise<string | null>;
+  importDisabled?: boolean;
 }
 
 function decimalsFor(step: number): number {
@@ -164,7 +166,16 @@ function cssColorToRgb(input: string, fallback: [number, number, number]): [numb
   return fallback;
 }
 
-export function ParamControl({ def, value, onChange, disabled, assets = [], onImportAsset }: ParamControlProps) {
+export function ParamControl({
+  def,
+  value,
+  onChange,
+  disabled,
+  assets = [],
+  frameAssetId,
+  onImportAsset,
+  importDisabled,
+}: ParamControlProps) {
   const wrap = (node: React.ReactNode) => (
     <div
       title={def.description}
@@ -256,43 +267,22 @@ export function ParamControl({ def, value, onChange, disabled, assets = [], onIm
         />
       );
     }
-    case "asset": {
-      const current = typeof value === "string" && assets.some((a) => a.id === value) ? value : "none";
-      return wrap(
-        <div className="flex items-center gap-1.5">
-          <div className="min-w-0 flex-1">
-            <SelectControl
-              label={def.label}
-              value={current}
-              options={[
-                { value: "none", label: "None" },
-                ...assets.map((a) => ({ value: a.id, label: truncateName(a.name) })),
-              ]}
-              onChange={(v) => onChange(v === "none" ? "" : v)}
-            />
-          </div>
-          {onImportAsset && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="h-8 w-8 shrink-0 rounded-lg border border-white/[0.08] bg-white/[0.05] hover:bg-white/[0.09]"
-                  aria-label={`Import ${def.label.toLowerCase()}`}
-                  onClick={async () => {
-                    const id = await onImportAsset();
-                    if (id) onChange(id);
-                  }}
-                >
-                  <Upload className="size-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="left">Import {def.label.toLowerCase()}</TooltipContent>
-            </Tooltip>
-          )}
-        </div>,
+    case "asset":
+      return (
+        <div className={cn(disabled && "pointer-events-none opacity-40")}>
+          <AssetPicker
+            label={def.label}
+            description={def.description}
+            value={typeof value === "string" ? value : ""}
+            onChange={onChange}
+            assets={assets}
+            frameAssetId={frameAssetId}
+            match={def.match}
+            onImport={onImportAsset}
+            importDisabled={importDisabled}
+          />
+        </div>
       );
-    }
     case "color": {
       const rgb =
         Array.isArray(value) && value.length === 3 && value.every((n) => typeof n === "number")
