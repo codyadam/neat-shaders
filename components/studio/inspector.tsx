@@ -210,6 +210,8 @@ function LayerEditor({ frame, layer }: { frame: Frame; layer: ShaderLayer }) {
       def={p}
       disabled={!isParamEnabled(p, layer.params)}
       value={layer.params[p.key] ?? p.default}
+      assets={assets}
+      onImportAsset={async () => (await openPicker({ placeFrames: false }))[0] ?? null}
       onChange={(v) => {
         if (shader.id === "color-map" && p.key === "preset") {
           const next = Number(v);

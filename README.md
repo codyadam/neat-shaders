@@ -19,7 +19,7 @@ Built with Next.js (App Router), React, Tailwind CSS, shadcn/ui and [vgpu](https
   - **ASCII**: brightness-to-glyph ramp with presets or a custom character set, source colour or ink, contrast, invert, coverage, edge emphasis.
   - **Blur**: Gaussian (separable), box, Dual Kawase, motion / directional.
   - **Color**: Tiny Lightroom (exposure, tone, white balance, curves, per-hue color ranges, color grade, clarity, dehaze, vignette, grain), hue, contrast, saturation, grayscale, color map (palette remaps with WeatherNext / thermal / sunset / ember / twilight / mono / custom ramps), tint, opacity.
-  - **Atmosphere**: Grain (optional animated), vignette, bloom (extract → blur → composite).
+  - **Atmosphere**: Grain (optional animated), vignette, bloom (extract → blur → composite), Motion trail (depth-based subject extraction, motion-direction detection, advected ghost trail coloured by palette species ramps, film grain; palettes Waves cream (default), Waves faithful, Waves banded, Waves contrast, Original; needs a depth map asset).
   - **Original**: passthrough.
 - Local persistence: imported files are stored in the browser (IndexedDB) together with the frames, viewport and selection, and restored on the next visit, so closing the tab does not lose progress. Autosave is debounced and flushed when the page is hidden; the header shows the save state, and the trash button in the toolbar clears the workspace (including the saved copy). Older single-shader workspaces are migrated to a one-layer stack.
 - Export:
@@ -73,7 +73,9 @@ Import the repository in Vercel; the Next.js preset is detected automatically an
 
    Multipass shaders list `passes` in the registry. Pass 0 reads the layer input; each later pass reads the previous output. Constants such as a blur axis can be merged into `params` per pass.
 
-2. Register it in `lib/shaders/registry.ts` (built-ins) or `lib/shaders/extra.ts` with a `params` schema and a `group`. Each scalar entry maps 1:1 onto a `Params` field: `float` → `f32`, `int` → `i32`, `select` (dropdown of labelled options) → `i32`, `bool` → `u32` (0/1), `vec2` → `vec2f`, `color` → `vec3f`. `curve` packs `${key}_n` plus four `vec4f` knots (`${key}_0`…`${key}_3`). `colorRange` packs `${key}_color` (`vec3f`) and `${key}_window` (`vec3f`: start, end, softness). `string` params stay on the CPU (ASCII character ramps).
+2. Register it in `lib/shaders/registry.ts` (built-ins) or `lib/shaders/extra.ts` with a `params` schema and a `group`. Each scalar entry maps 1:1 onto a `Params` field: `float` → `f32`, `int` → `i32`, `select` (dropdown of labelled options) → `i32`, `bool` → `u32` (0/1), `vec2` → `vec2f`, `color` → `vec3f`. `curve` packs `${key}_n` plus four `vec4f` knots (`${key}_0`…`${key}_3`). `colorRange` packs `${key}_color` (`vec3f`) and `${key}_window` (`vec3f`: start, end, softness). `string` params stay on the CPU (ASCII character ramps). `asset` params (an asset id, optionally auto-picked by a `match` regex on the asset name) are not packed into `Params`; graph shaders read them in `prepare`.
+
+   Graph shaders (`graph` in the definition, see `lib/shaders/trail/index.ts`) are for pipelines that need named intermediate targets or a CPU analysis step. `graph.prepare` runs once per `prepareKey` (e.g. depth asset + size), off the render loop, and returns float textures plus uniforms; each pass then names its `inputs` (`src` = layer input, a prepared texture, or an earlier target), its `out` target (or `"out"` for the layer result) and per-pass `constants`. Until preparation finishes, the layer passes its input through. Exports wait for preparation at the export size.
 
    Animated shaders read `params.time` (seconds since the engine started). Keep them stateless in `time` — e.g. derive loops with `fract(time / period)` — so still exports and video capture render the same thing the preview shows.
 
@@ -88,7 +90,9 @@ components/ui/          shadcn/ui primitives
 lib/gpu/engine.ts       vgpu engine: device, asset textures, ping-pong stacks, render loop, offscreen renders
 lib/gpu/media.ts        Image/video decoding and the media registry
 lib/gpu/export.ts       Image encoding and MediaRecorder-based video capture
+lib/gpu/graph-runner.ts Graph shader runtime: async prepare, named float targets, pass encoding
 lib/shaders/            WGSL sources, registry, extra shaders, layer helpers
+lib/shaders/trail/      Motion trail: CPU analysis worker (OpenCV/NumPy ports), palettes, graph definition
 lib/store.ts            Zustand store: assets, frames, shader layers, selection, viewport, tools
 lib/persistence.ts      IndexedDB persistence: stored files + workspace snapshot, restore on boot, debounced autosave
 ```
