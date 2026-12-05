@@ -168,13 +168,19 @@ export interface GraphPrepared {
   uniforms: UniformValues;
 }
 
+export interface GraphMedia {
+  image: CanvasImageSource;
+  width: number;
+  height: number;
+}
+
 export interface GraphPrepareContext {
   params: Record<string, ParamValue>;
   /** Layer output size (the frame's render or export size). */
   size: [number, number];
   /** The frame's media, and any asset referenced by an `asset` param. */
-  frameMedia: CanvasImageSource & { width: number; height: number };
-  assetMedia: (assetId: string) => (CanvasImageSource & { width: number; height: number }) | null;
+  frameMedia: GraphMedia;
+  assetMedia: (assetId: string) => GraphMedia | null;
 }
 
 export interface GraphPass {

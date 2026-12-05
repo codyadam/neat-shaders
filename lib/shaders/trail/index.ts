@@ -1,4 +1,4 @@
-import type { GraphPrepareContext, GraphPrepared, ParamValue, ShaderDefinition, UniformValues } from "../registry";
+import type { GraphMedia, GraphPrepareContext, GraphPrepared, ParamValue, ShaderDefinition, UniformValues } from "../registry";
 import trailBlurSource from "../wgsl/trail-blur.wgsl";
 import trailCompositeSource from "../wgsl/trail-composite.wgsl";
 import trailFieldsSource from "../wgsl/trail-fields.wgsl";
@@ -20,13 +20,11 @@ const SPREAD = [1.0, 1.5, 2.2, 2.4];
 
 const DIRECTIONS: TrailDirection[] = ["auto", "left", "right"];
 
-type Media = CanvasImageSource & { width: number; height: number };
-
-function pixels(media: Media, width: number, height: number): Uint8ClampedArray {
+function pixels(media: GraphMedia, width: number, height: number): Uint8ClampedArray {
   const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("2D canvas unavailable for motion-trail analysis.");
-  ctx.drawImage(media, 0, 0, width, height);
+  ctx.drawImage(media.image, 0, 0, width, height);
   return ctx.getImageData(0, 0, width, height).data;
 }
 

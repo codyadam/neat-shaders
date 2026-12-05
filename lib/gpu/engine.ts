@@ -24,6 +24,7 @@ import {
   getShader,
   isAnimated,
   toUniformValues,
+  type GraphMedia,
   type ParamValue,
   type ShaderDefinition,
   type ShaderPass,
@@ -164,10 +165,9 @@ function frameAnimated(frame: Frame): boolean {
   return frame.layers.some((l) => l.visible && isAnimated(getShader(l.shaderId)));
 }
 
-function mediaImage(media: MediaSource): CanvasImageSource & { width: number; height: number } {
-  if (media.kind === "image") return media.bitmap;
-  const video = media.video;
-  return Object.assign(video, { width: media.width, height: media.height });
+function mediaImage(media: MediaSource): GraphMedia {
+  const image = media.kind === "image" ? media.bitmap : media.video;
+  return { image, width: media.width, height: media.height };
 }
 
 function wgslOf(pass: ShaderPass): string {

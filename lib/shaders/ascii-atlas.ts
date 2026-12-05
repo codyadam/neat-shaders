@@ -52,6 +52,12 @@ function makeCanvas(width: number, height: number, preferDom: boolean): Offscree
   return Object.assign(document.createElement("canvas"), { width, height });
 }
 
+// getContext on the canvas union resolves to the wide RenderingContext overload under some check orders.
+function context2d(canvas: OffscreenCanvas | HTMLCanvasElement): OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null {
+  if (typeof HTMLCanvasElement !== "undefined" && canvas instanceof HTMLCanvasElement) return canvas.getContext("2d");
+  return (canvas as OffscreenCanvas).getContext("2d");
+}
+
 /** First family from `--font-geist-sans`, skipping the size-adjust Fallback face. */
 function geistFamily(): string {
   if (typeof document === "undefined") return `"Geist"`;
@@ -126,7 +132,7 @@ function renderLabelAtlas(glyphs: string[]): AtlasImage {
   const fontKey = `${spec}:${ready ? "ready" : "pending"}`;
 
   const probe = makeCanvas(8, 8, true);
-  const probeCtx = probe.getContext("2d");
+  const probeCtx = context2d(probe);
   if (!probeCtx) throw new Error("Could not create a label atlas canvas.");
   probeCtx.font = spec;
   probeCtx.textAlign = "left";
@@ -139,7 +145,7 @@ function renderLabelAtlas(glyphs: string[]): AtlasImage {
   const cols = glyphs.length;
   const rows = 1;
   const canvas = makeCanvas(cols * cellW, rows * cellH, true);
-  const ctx = canvas.getContext("2d");
+  const ctx = context2d(canvas);
   if (!ctx) throw new Error("Could not create a label atlas canvas.");
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -180,7 +186,7 @@ export function renderCharsetAtlas(params: Record<string, ParamValue>, options?:
   const width = cols * CELL;
   const height = rows * CELL;
   const canvas = makeCanvas(width, height, false);
-  const ctx = canvas.getContext("2d");
+  const ctx = context2d(canvas);
   if (!ctx) throw new Error("Could not create an ASCII atlas canvas.");
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, width, height);
