@@ -48,21 +48,20 @@ export function ExportDialog() {
         setOpen(v);
       }}
     >
-      <DialogContent
-        data-mode="inline"
-        className="dialkit-root border-white/[0.08] bg-[#181818] sm:max-w-md"
-        showCloseButton={!busy}
-      >
-        {frame && asset && (
-          <ExportForm
-            key={frame.id}
-            frame={frame}
-            asset={asset}
-            busy={busy}
-            setBusy={setBusy}
-            close={() => setOpen(false)}
-          />
-        )}
+      <DialogContent className="border-white/[0.08] bg-[#181818] sm:max-w-md" showCloseButton={!busy}>
+        {/* dialkit's unlayered `.dialkit-root { position: relative }` would override the dialog's `fixed`. */}
+        <div className="dialkit-root grid gap-4">
+          {frame && asset && (
+            <ExportForm
+              key={frame.id}
+              frame={frame}
+              asset={asset}
+              busy={busy}
+              setBusy={setBusy}
+              close={() => setOpen(false)}
+            />
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );
