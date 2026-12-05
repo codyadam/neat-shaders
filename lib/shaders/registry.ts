@@ -100,6 +100,16 @@ export type ParamDef =
        */
       type: "colorRange";
       default: ColorRangeValue;
+    })
+  | (ParamMeta & {
+      /**
+       * A second media asset (e.g. a depth map), stored as its asset id ("" = none). Not packed
+       * into the uniform; graph shaders read it in `prepare`. Reset and randomize keep the current
+       * pick, and a new layer picks the first asset whose name matches `match`.
+       */
+      type: "asset";
+      default: string;
+      match?: RegExp;
     });
 
 /** One draw in a shader that needs more than a single fragment pass (bloom, separable blur, anisotropic Kuwahara). */
@@ -134,10 +144,73 @@ export interface ShaderDefinition {
    * Engine fills `has_mask`, `mask_invert`, `mask_contrast` and binds `mask`.
    */
   usesLayerMask?: boolean;
+  /** Replaces `source` / `passes` for shaders that need named intermediates and CPU analysis. */
+  graph?: ShaderGraph;
   params: ParamDef[];
 }
 
+export type UniformValues = Record<string, number | number[]>;
+
+/** Float data uploaded once per analysis and bound by name (read with `textureLoad`). */
+export interface GraphTexture {
+  width: number;
+  height: number;
+  format: "rgba32float" | "r32float";
+  data: Float32Array;
+}
+
+export interface GraphPrepared {
+  /** Skip every pass and output the layer input unchanged. */
+  passthrough: boolean;
+  /** Size of the graph's "work" targets. */
+  workSize: [number, number];
+  textures: Record<string, GraphTexture>;
+  uniforms: UniformValues;
+}
+
+export interface GraphMedia {
+  image: CanvasImageSource;
+  width: number;
+  height: number;
+}
+
+export interface GraphPrepareContext {
+  params: Record<string, ParamValue>;
+  /** Layer output size (the frame's render or export size). */
+  size: [number, number];
+  /** The frame's media, and any asset referenced by an `asset` param. */
+  frameMedia: GraphMedia;
+  assetMedia: (assetId: string) => GraphMedia | null;
+}
+
+export interface GraphPass {
+  source: ShaderSource;
+  /** Named target to write, or `"out"` for the layer output (frame size, rgba8). */
+  out: string;
+  /**
+   * Texture bindings by WGSL name. Values name a graph target, a prepared texture, or `"input"`
+   * (the layer input image).
+   */
+  inputs: Record<string, string>;
+  /** Merged into `params` for this pass; may depend on the analysis and the layer params. */
+  constants?: UniformValues | ((prepared: GraphPrepared, params: Record<string, ParamValue>) => UniformValues);
+}
+
+/**
+ * A shader as a small render graph: an async CPU `prepare` step (cached by `prepareKey`), then
+ * passes over named float targets at `workSize` that end in one write to the layer output.
+ */
+export interface ShaderGraph {
+  /** Intermediate targets, all `rgba32float` at the prepared work size. */
+  targets: string[];
+  passes: GraphPass[];
+  /** Params (and size) that invalidate `prepare`; everything else only re-encodes the passes. */
+  prepareKey: (params: Record<string, ParamValue>, size: [number, number]) => string;
+  prepare: (ctx: GraphPrepareContext) => Promise<GraphPrepared>;
+}
+
 export function getPasses(def: ShaderDefinition): ShaderPass[] {
+  if (def.graph) return def.graph.passes.map((p) => ({ source: p.source }));
   if (def.passes && def.passes.length > 0) return def.passes;
   if (def.source) return [{ source: def.source }];
   throw new Error(`Shader "${def.id}" has no WGSL source.`);
@@ -1028,7 +1101,37 @@ export function randomizeParam(def: ParamDef): ParamValue {
         softness: 0.02 + Math.random() * 0.04,
       };
     }
+    case "asset":
+      return def.default;
+    default: {
+      const _exhaustive: never = def;
+      return _exhaustive;
+    }
   }
+}
+
+/**
+ * Points each `asset` param at a live asset: the previous pick if it still exists, otherwise the
+ * first asset (other than `excludeId`, the frame's own media) whose name matches the param.
+ */
+export function resolveAssetParams(
+  def: ShaderDefinition,
+  params: Record<string, ParamValue>,
+  previous: Record<string, ParamValue> | undefined,
+  assets: readonly { id: string; name: string }[],
+  excludeId?: string,
+): Record<string, ParamValue> {
+  let out = params;
+  for (const p of def.params) {
+    if (p.type !== "asset") continue;
+    const prev = previous?.[p.key];
+    let value = typeof prev === "string" && assets.some((a) => a.id === prev) ? prev : "";
+    if (!value && p.match) {
+      value = assets.find((a) => a.id !== excludeId && p.match!.test(a.name))?.id ?? "";
+    }
+    if (out[p.key] !== value) out = { ...out, [p.key]: value };
+  }
+  return out;
 }
 
 export function randomizeParams(def: ShaderDefinition): Record<string, ParamValue> {
@@ -1090,6 +1193,7 @@ export function toUniformValues(
         break;
       }
       case "string":
+      case "asset":
         break;
       case "curve":
         Object.assign(out, curveUniforms(p.key, value));

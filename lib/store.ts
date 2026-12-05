@@ -4,7 +4,14 @@ import { create } from "zustand";
 import type { Asset, Frame, ShaderLayer, Tool, Viewport } from "@/lib/types";
 import { DEFAULT_LAYER, MAX_LAYERS, sanitizeLayer } from "@/lib/shaders/layers";
 import { materializeStack, type StackClipboardLayer } from "@/lib/shaders/stack-clipboard";
-import { DEFAULT_SHADER_ID, defaultParams, getShader, randomizeParams, type ParamValue } from "@/lib/shaders/registry";
+import {
+  DEFAULT_SHADER_ID,
+  defaultParams,
+  getShader,
+  randomizeParams,
+  resolveAssetParams,
+  type ParamValue,
+} from "@/lib/shaders/registry";
 
 export const MIN_ZOOM = 0.02;
 export const MAX_ZOOM = 64;
@@ -122,14 +129,27 @@ function mapLayer(frame: Frame, layerId: string, fn: (l: ShaderLayer) => ShaderL
   return { ...frame, layers: frame.layers.map((l) => (l.id === layerId ? fn(l) : l)) };
 }
 
-function makeLayer(shaderId?: string): ShaderLayer {
+function makeLayer(shaderId: string | undefined, assets: Asset[], frameAssetId: string): ShaderLayer {
   const shader = getShader(shaderId ?? DEFAULT_SHADER_ID);
   return sanitizeLayer({
     id: uid("layer"),
     shaderId: shader.id,
-    params: defaultParams(shader),
+    params: resolveAssetParams(shader, defaultParams(shader), undefined, assets, frameAssetId),
     ...DEFAULT_LAYER,
   });
+}
+
+/** Replace a layer's params wholesale while keeping (or auto-picking) its asset params. */
+function withParams(
+  layer: ShaderLayer,
+  frame: Frame,
+  assets: Asset[],
+  shaderId: string,
+  make: (shader: ReturnType<typeof getShader>) => Record<string, ParamValue>,
+): ShaderLayer {
+  const shader = getShader(shaderId);
+  const params = resolveAssetParams(shader, make(shader), layer.params, assets, frame.assetId);
+  return { ...layer, shaderId: shader.id, params };
 }
 
 export const useStudio = create<StudioState>((set, get) => ({
@@ -151,7 +171,12 @@ export const useStudio = create<StudioState>((set, get) => ({
     set((s) => {
       const frames = s.frames.filter((f) => f.assetId !== id).map((f) => ({
         ...f,
-        layers: f.layers.map((l) => (l.maskAssetId === id ? { ...l, maskAssetId: null } : l)),
+        layers: f.layers.map((l) => {
+          const params = Object.values(l.params).includes(id)
+            ? Object.fromEntries(Object.entries(l.params).map(([k, v]) => [k, v === id ? "" : v]))
+            : l.params;
+          return l.maskAssetId === id ? { ...l, params, maskAssetId: null } : { ...l, params };
+        }),
       }));
       const selectedId = s.selectedId && frames.some((f) => f.id === s.selectedId) ? s.selectedId : null;
       const selectedLayerId = selectedId ? s.selectedLayerId : null;
@@ -165,7 +190,7 @@ export const useStudio = create<StudioState>((set, get) => ({
     const w = width ?? asset.width;
     const h = height ?? (width ? (width * asset.height) / asset.width : asset.height);
     const id = uid("frame");
-    const layer = makeLayer(shaderId);
+    const layer = makeLayer(shaderId, state.assets, assetId);
     const frame: Frame = {
       id,
       name: name ?? `${asset.name.replace(/\.[^.]+$/, "")}`,
@@ -190,7 +215,7 @@ export const useStudio = create<StudioState>((set, get) => ({
   addLayer: (frameId, shaderId) => {
     const frame = get().frames.find((f) => f.id === frameId);
     if (!frame || frame.layers.length >= MAX_LAYERS) return null;
-    const layer = makeLayer(shaderId ?? "passthrough");
+    const layer = makeLayer(shaderId ?? "passthrough", get().assets, frame.assetId);
     set((s) => ({
       frames: mapFrame(s.frames, frameId, (f) => ({ ...f, layers: [...f.layers, layer] })),
       selectedId: frameId,
@@ -257,10 +282,7 @@ export const useStudio = create<StudioState>((set, get) => ({
   setLayerShader: (frameId, layerId, shaderId) =>
     set((s) => ({
       frames: mapFrame(s.frames, frameId, (f) =>
-        mapLayer(f, layerId, (l) => {
-          const shader = getShader(shaderId);
-          return { ...l, shaderId: shader.id, params: defaultParams(shader) };
-        }),
+        mapLayer(f, layerId, (l) => withParams(l, f, s.assets, shaderId, defaultParams)),
       ),
     })),
 
@@ -281,14 +303,14 @@ export const useStudio = create<StudioState>((set, get) => ({
   resetLayerParams: (frameId, layerId) =>
     set((s) => ({
       frames: mapFrame(s.frames, frameId, (f) =>
-        mapLayer(f, layerId, (l) => ({ ...l, params: defaultParams(getShader(l.shaderId)) })),
+        mapLayer(f, layerId, (l) => withParams(l, f, s.assets, l.shaderId, defaultParams)),
       ),
     })),
 
   randomizeLayerParams: (frameId, layerId) =>
     set((s) => ({
       frames: mapFrame(s.frames, frameId, (f) =>
-        mapLayer(f, layerId, (l) => ({ ...l, params: randomizeParams(getShader(l.shaderId)) })),
+        mapLayer(f, layerId, (l) => withParams(l, f, s.assets, l.shaderId, randomizeParams)),
       ),
     })),
 

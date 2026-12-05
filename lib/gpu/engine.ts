@@ -24,11 +24,13 @@ import {
   getShader,
   isAnimated,
   toUniformValues,
+  type GraphMedia,
   type ParamValue,
   type ShaderDefinition,
   type ShaderPass,
 } from "@/lib/shaders/registry";
 import { getMedia, type MediaSource } from "@/lib/gpu/media";
+import { GraphLayerRuntime } from "@/lib/gpu/graph-runner";
 import blitSource from "@/lib/shaders/wgsl/blit.wgsl";
 import mixSource from "@/lib/shaders/wgsl/mix.wgsl";
 
@@ -63,6 +65,8 @@ interface FrameRuntime {
   layerFx: Map<string, Effect[]>;
   /** One mix pass per layer so stacked mixes in the same submit keep their own uniforms. */
   mixFx: Map<string, Effect>;
+  /** Layers whose shader is a render graph (CPU analysis + named intermediates). */
+  graphs: Map<string, GraphLayerRuntime>;
   /**
    * Preview blit is per-frame: vgpu writes `studio_window` into a single GPUBuffer in place.
    * Sharing one blit across canvases made the last window (and src) win for every present in the
@@ -159,6 +163,11 @@ function encodeKeyOf(frame: Frame): string {
 
 function frameAnimated(frame: Frame): boolean {
   return frame.layers.some((l) => l.visible && isAnimated(getShader(l.shaderId)));
+}
+
+function mediaImage(media: MediaSource): GraphMedia {
+  const image = media.kind === "image" ? media.bitmap : media.video;
+  return { image, width: media.width, height: media.height };
 }
 
 function wgslOf(pass: ShaderPass): string {
@@ -424,6 +433,7 @@ export class StudioEngine {
       const frameDoc = this.liveFrame(frameId);
       const rt = this.frames.get(frameId);
       if (!frameDoc || !rt) throw new Error("Frame is not ready on the GPU yet.");
+      await this.prepareGraphs(frameDoc, rt, size);
       let out: Target = pings[0];
       frame(this.gpu, (f) => {
         out = this.encodeStack(f, frameDoc, rt, pings, size, false, this.time.time);
@@ -570,6 +580,7 @@ export class StudioEngine {
       encodeKey: encodeKeyOf(f),
       layerFx: new Map(),
       mixFx: new Map(),
+      graphs: new Map(),
       blitPreview: blits.blitPreview,
       blitOffscreen: blits.blitOffscreen,
       pingSize: [1, 1],
@@ -594,6 +605,8 @@ export class StudioEngine {
     rt.stackOut = undefined;
     rt.layerFx.clear();
     rt.mixFx.clear();
+    for (const g of rt.graphs.values()) g.dispose();
+    rt.graphs.clear();
   }
 
   private rebuildLayerEffects(rt: FrameRuntime, f: Frame): void {
@@ -601,12 +614,53 @@ export class StudioEngine {
     rt.mixFx.clear();
     const asset = this.assets.get(f.assetId);
     if (!asset) return;
+    const graphs = new Map<string, GraphLayerRuntime>();
     for (const layer of f.layers) {
       const shader = getShader(layer.shaderId);
+      if (shader.graph) {
+        const existing = rt.graphs.get(layer.id);
+        graphs.set(
+          layer.id,
+          existing && existing.shaderId === shader.id
+            ? existing
+            : new GraphLayerRuntime(this.gpu, shader, `${shader.id}:${layer.id}`, () => {
+                rt.dirty = true;
+              }),
+        );
+        rt.layerFx.set(layer.id, []);
+        rt.mixFx.set(layer.id, this.createMixEffect(layer.id));
+        continue;
+      }
       const effects = getPasses(shader).map((pass, i) => this.createPassEffect(shader, pass, layer, asset, i));
       rt.layerFx.set(layer.id, effects);
       rt.mixFx.set(layer.id, this.createMixEffect(layer.id));
     }
+    for (const [id, g] of rt.graphs) if (graphs.get(id) !== g) g.dispose();
+    rt.graphs = graphs;
+  }
+
+  private graphContext(frameDoc: Frame, params: Record<string, ParamValue>, size: [number, number]) {
+    const media = this.assets.get(frameDoc.assetId)?.media;
+    if (!media) return null;
+    return {
+      params,
+      size,
+      frameMedia: mediaImage(media),
+      assetMedia: (assetId: string) => {
+        const m = this.assets.get(assetId)?.media ?? getMedia(assetId);
+        return m ? mediaImage(m) : null;
+      },
+    };
+  }
+
+  /** Waits for every visible graph layer's analysis at `size` (export renders must not pass through). */
+  private async prepareGraphs(frameDoc: Frame, rt: FrameRuntime, size: [number, number]): Promise<void> {
+    await Promise.all(
+      visibleLayers(frameDoc).map((layer) => {
+        const graph = rt.graphs.get(layer.id);
+        return graph?.whenReady(layer.params, size, () => this.graphContext(frameDoc, layer.params, size));
+      }),
+    );
   }
 
   private createPassEffect(
@@ -763,9 +817,34 @@ export class StudioEngine {
 
     for (const layer of layers) {
       const shader = getShader(layer.shaderId);
+      const layerInput = read;
+      const graph = shader.graph ? rt.graphs.get(layer.id) : undefined;
+      if (shader.graph) {
+        if (!graph) continue;
+        const origTarget = needsMix(layer) ? last : null;
+        const dest = pickDest(origTarget);
+        graph.encode({
+          f,
+          params: layer.params,
+          size,
+          input: read,
+          dest,
+          time,
+          sampler: this.linearSampler,
+          context: () => this.graphContext(frameDoc, layer.params, size),
+        });
+        read = dest.color;
+        last = dest;
+        if (needsMix(layer)) {
+          const mixDest = pickDest(origTarget);
+          this.encodeMix(f, rt, layer, mixDest, read, origTarget?.color ?? layerInput, size, time);
+          read = mixDest.color;
+          last = mixDest;
+        }
+        continue;
+      }
       const passes = getPasses(shader);
       const effects = rt.layerFx.get(layer.id);
-      const layerInput = read;
       if (!effects || effects.length !== passes.length) continue;
 
       const samplesOrig =
@@ -800,28 +879,7 @@ export class StudioEngine {
 
       if (needsMix(layer)) {
         const dest = pickDest(origTarget);
-        const maskRt = layer.maskAssetId ? this.assets.get(layer.maskAssetId) : undefined;
-        let mix = rt.mixFx.get(layer.id);
-        if (!mix) {
-          mix = this.createMixEffect(layer.id);
-          rt.mixFx.set(layer.id, mix);
-        }
-        mix.set({
-          src: read,
-          orig: origTarget ?? layerInput,
-          mask: maskRt?.texture ?? this.white,
-          samp: this.linearSampler,
-          params: {
-            resolution: size,
-            time,
-            opacity: layer.opacity,
-            invert: layer.maskInvert ? 1 : 0,
-            feather: layer.maskFeather,
-            contrast: layer.maskContrast,
-            has_mask: maskRt ? 1 : 0,
-          },
-        });
-        f.pass(dest, mix);
+        this.encodeMix(f, rt, layer, dest, read, origTarget?.color ?? layerInput, size, time);
         read = dest.color;
         last = dest;
       }
@@ -837,6 +895,40 @@ export class StudioEngine {
       return pingA;
     }
     return last;
+  }
+
+  private encodeMix(
+    f: { pass: (dest: Target | Surface, fx: Effect) => void },
+    rt: FrameRuntime,
+    layer: ShaderLayer,
+    dest: Target,
+    src: Texture,
+    orig: Texture,
+    size: [number, number],
+    time: number,
+  ): void {
+    const maskRt = layer.maskAssetId ? this.assets.get(layer.maskAssetId) : undefined;
+    let mix = rt.mixFx.get(layer.id);
+    if (!mix) {
+      mix = this.createMixEffect(layer.id);
+      rt.mixFx.set(layer.id, mix);
+    }
+    mix.set({
+      src,
+      orig,
+      mask: maskRt?.texture ?? this.white,
+      samp: this.linearSampler,
+      params: {
+        resolution: size,
+        time,
+        opacity: layer.opacity,
+        invert: layer.maskInvert ? 1 : 0,
+        feather: layer.maskFeather,
+        contrast: layer.maskContrast,
+        has_mask: maskRt ? 1 : 0,
+      },
+    });
+    f.pass(dest, mix);
   }
 
   private passParams(
